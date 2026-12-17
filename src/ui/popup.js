@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// The look-up popup over other apps. Select a word in Google Translate, a news site or a post,
+// pick "La Langua" in the menu (or Share it), and this sheet slides up over that app: the word
+// card with Add and Skip. When you're done it closes and you're back where you were.
+// A longer selection shows its words to tap; a shared screenshot shows the text found in it.
+
+import { esc, icon, onAct } from './dom.js';
+import { WordCard, pictureSheet, readPicture } from './lookup.js';
+import { log, errorText } from '../core/log.js';
+
+/** Fills the page with the popup for a capture: {kind: text|image, text, imagePath}. */
+export function renderPopup(app, capture) {
+  document.body.classList.add('popup');
+  app.root.innerHTML = `<div class="popup-dim" data-act="close"></div>
+    <div class="popup-sheet"><div class="grab"></div>
+      <div class="ptop"><button class="iconbtn pback" data-act="back" aria-label="Back" hidden>${icon('back')}</button><span class="brand">La Langua</span>
+        <button class="iconbtn" data-act="picture" aria-label="Text in a picture">${icon('camera')}</button>
+        <button class="iconbtn" data-act="open" aria-label="Open the app">${icon('open')}</button>
+        <button class="iconbtn" data-act="close" aria-label="Close">${icon('x')}</button></div>
+      <div class="pbody" id="pbody"></div><div class="pfoot" id="pfoot"></div></div>`;
+  const body = app.root.querySelector('#pbody');
+  const foot = app.root.querySelector('#pfoot');
+  const close = async () => {
+    await app.lib.store.flush();
+    app.platform.closePopup();
+  };
+  // one step back inside the popup (from a word to the sentence or picture it came from)
+  const backBtn = app.root.querySelector('.pback');
+  let backFn = null;
+  app.popup = {
+    body,
+    foot,
+    close,
+    get back() {
+      return backFn;
+    },
+    set back(fn) {
+      backFn = fn || null;
+      backBtn.hidden = !backFn;
+    },
+    /** Goes back one step if there is one; true when it did. */
+    goBack() {
+      const fn = backFn;
+      this.back = null;
+      if (fn) fn();
+      return !!fn;
+    },
+  };
+  onAct(app.root.querySelector('.ptop'), {
+    back: () => app.popup.goBack(),
+    close,
+    open: async () => {
+      await app.lib.store.flush();
+      app.platform.openApp('');
+      close();
+    },
+    picture: () => pictureSheet(app, { popup: app.popup }),
+  });
+  app.root.querySelector('.popup-dim').addEventListener('click', close);
+
+  if (!capture) {
+    body.innerHTML = `<div class="empty">Select a word in any app, then pick <b>La Langua</b>.</div>`;
+    foot.innerHTML = `<button class="btn block" data-act="x">Close</button>`;
+    onAct(foot, { x: close });
+    return;
+  }
+  if (capture.kind === 'image') {
+    body.innerHTML = `<div class="empty">Reading the text in the picture…</div>`;
+    readPicture(app, 'uri', capture.imagePath || '', app.popup).catch((e) => log.warn('ocr', errorText(e)));
+    return;
+  }
+  const text = String(capture.text || '').trim().replace(/\s+/g, ' ');
+  const words = app.lang.words(text);
+  // a sentence or more: tap the words you want; a word or a short phrase: straight to the card
+  if (words.length > 4 || text.length > 48) showSentence(app, text, app.popup);
+  else showCard(app, text, { context: '' }, app.popup);
+}
+
+/** The word card inside the popup. */
+export function showCard(app, text, { context = '', source = 'select' } = {}, popup = app.popup) {
+  const card = new WordCard(app, popup.body, {
+    mode: 'popup',
+    context,
+    source,
+    actionsEl: popup.foot,
+    onDone: (what) => {
+      if (what === 'added') setTimeout(popup.close, 700);
+      else if (!popup.goBack?.()) popup.close();
+    },
+  });
+  card.load(text);
+  return card;
+}
+
+/** A sentence: its words to tap (or the whole thing to keep as a phrase). */
+export function showSentence(app, text, popup = app.popup) {
+  const words = app.lang.words(text);
+  popup.body.innerHTML = `<div class="card"><div class="small muted" style="margin-bottom:8px">Tap a word to look it up</div>
+    <div class="chips">${words.map((w, i) => `<button class="chip" data-act="w" data-i="${i}">${esc(w.word)}</button>`).join('')}</div></div>
+    <div class="small muted" style="padding:0 4px">${esc(text)}</div>`;
+  popup.foot.innerHTML = `<div class="btns"><button class="btn" data-act="x">Close</button><button class="btn outline" data-act="phrase">Look up all of it</button></div>`;
+  const back = () => showSentence(app, text, popup);
+  onAct(popup.body, {
+    w: (el) => {
+      popup.back = back;
+      showCard(app, words[Number(el.dataset.i)].word, { context: text }, popup);
+    },
+  });
+  onAct(popup.foot, {
+    x: () => popup.close(),
+    phrase: () => {
+      popup.back = back;
+      showCard(app, text, { context: text }, popup);
+    },
+  });
+}
+
+/**
+ * Text found in a picture: the picture with each word outlined, and the lines below as words to
+ * tap. In the popup it fills the sheet; in the app it opens as a page.
+ */
+export function showPicked(app, r, popup = null) {
+  const render = (host, foot, onWord) => {
+    const lines = new Map();
+    for (const w of r.words) {
+      const k = `${w.block ?? 0}:${w.line ?? 0}`;
+      if (!lines.has(k)) lines.set(k, []);
+      lines.get(k).push(w);
+    }
+    const boxes = r.image && r.width
+      ? r.words
+          .map((w, i) => `<button class="box" data-act="w" data-i="${i}" style="left:${(w.x / r.width) * 100}%;top:${(w.y / r.height) * 100}%;width:${(w.w / r.width) * 100}%;height:${(w.h / r.height) * 100}%" aria-label="${esc(w.text)}"></button>`)
+          .join('')
+      : '';
+    host.innerHTML = `${r.image ? `<div class="ocr-image"><img src="${esc(r.image)}" alt="">${boxes}</div>` : ''}
+      <div class="small muted" style="margin:10px 2px 6px">Tap a word</div>
+      <div class="ocr-lines">${[...lines.values()]
+        .map((ws) => `<div class="ln">${ws.map((w) => `<button class="chip" data-act="w" data-i="${r.words.indexOf(w)}">${esc(cleanOcr(w.text))}</button>`).join('')}</div>`)
+        .join('')}</div>`;
+    onAct(host, {
+      w: (el) => {
+        const w = r.words[Number(el.dataset.i)];
+        const line = (lines.get(`${w.block ?? 0}:${w.line ?? 0}`) || []).map((x) => x.text).join(' ');
+        onWord(cleanOcr(w.text), line);
+      },
+    });
+    if (foot) {
+      foot.innerHTML = `<button class="btn block" data-act="x">Close</button>`;
+      onAct(foot, { x: () => popup.close() });
+    }
+  };
+  if (popup) {
+    const back = () => render(popup.body, popup.foot, onWord);
+    const onWord = (word, line) => {
+      popup.back = back;
+      showCard(app, word, { context: line, source: 'picture' }, popup);
+    };
+    back();
+    return;
+  }
+  app.page('Text in the picture', (view) => {
+    render(view, null, async (word, line) => {
+      const { openLookup } = await import('./lookup.js');
+      openLookup(app, word, { context: line, source: 'picture' });
+    });
+  });
+}
+
+function cleanOcr(t) {
+  return String(t || '').replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '');
+}

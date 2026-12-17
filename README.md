@@ -1,0 +1,131 @@
+# La Langua
+
+An open-source vocabulary app for Android, free, with no account and no ads. Spanish first.
+
+You meet a word in the news, a post, a meme or a show. Select it in any app (Google Translate,
+Chrome, Instagram, messages) and pick **La Langua** in the menu: a card slides up over that app
+with the base word (pagué → pagar, hinchas → hincha, se queda → quedarse), what the form is
+(yo · preterite), meanings, example sentences, the conjugation and the word family. Decide
+there: **Add** it, or **Skip** an obscure word you don't want to spend effort on. Then practice
+the words you kept, including right in notifications ("What does pagar mean?" → Reveal →
+✓ Got it / ✗ Missed) without opening the app.
+
+The dictionary is in the app and works offline. Your words stay on your phone.
+
+## Install
+
+1. On the phone, open this project's GitHub page, then **Releases**, and download
+   `la-langua-<version>.apk`.
+2. Open the downloaded file. The first time, Android asks to allow installs from your browser
+   or Files app; allow it for that app.
+3. Open La Langua. To bring in the word lists you already have, go to **Words**, then
+   **Import**, and pick CSV files or a zip of them (the columns: `category, spanish,
+   true_english, literal_translation, also_used_as, part_of_speech, notes, date_added`).
+4. To get questions in notifications: **Settings**, **Notification practice**, turn it on, and
+   allow notifications when Android asks.
+5. In **Settings**, **Staying on**, set the battery to **Unrestricted** (tap **Allow**). Without
+   it, Android (and Motorola's battery manager on a razr) may stop the app, and the questions
+   stop until you open it again.
+
+To update, install the newer APK over the old one; your words and progress stay. Every release
+is signed with the same key. To check a download, compare the signing certificate's SHA-256
+fingerprint (Android's package installer, or `apksigner verify --print-certs`):
+
+```
+52:42:BF:D2:CC:39:36:DB:6C:A5:18:7C:6C:BC:09:15:D5:6C:63:4D:97:BC:86:31:CA:19:7A:65:87:D3:50:85
+```
+
+## Looking words up
+
+- **From another app**: select the word, then **La Langua** in the menu that appears (on some
+  phones it's under ⋮). Select a whole sentence to get its words as buttons to tap, or
+  **Look up all of it** for a phrase. **Share** text to La Langua works too.
+- **From a show or a meme**: take a screenshot and share it to La Langua, or use the camera
+  button in the popup or on the **Look up** tab. The text is found on the phone (Google ML Kit
+  through Google Play services) and each word is outlined to tap. The first time, Play services
+  may need a minute to download the text reader.
+- **In the app**: the **Look up** tab. Type (suggestions as you type) or paste.
+
+Every card shows how common the word is, and how many times you've looked it up: a word you keep
+looking up is one to add. **Home** lists the ones you keep looking up.
+
+Added words go to **Found words**, or to lists you make (**Words** tab). A form you looked up
+(dijeron) is kept as its base word (decir), with the form, the sentence you saw it in, an example
+and key forms.
+
+## Practicing
+
+- **Practice** (Home): due words, then new ones, a few a day. Got it or Missed decides when
+  each comes back (spaced repetition). Three kinds of card for each word: what it means, how to
+  say it (English → Spanish), and by ear (hear it, know it).
+- **Conjugate**: drills on the tenses and persons you pick, typed or flipped; yo and tú only,
+  or all of them (vos and vosotros too, to recognize). Weak spots come back more.
+- **Listen**: a list read aloud (Spanish, a pause, the English, the example) with the screen
+  off; Pause, Next and Stop are on the notification.
+- **Notification practice**: every 30 minutes to 6 hours, between the hours and on the days you
+  choose, from all words or one list; with sound or silent; pause for an hour, until tomorrow,
+  or turn it off. **Reveal** shows the word, a sentence and its conjugation; **✓ Got it** or
+  **✗ Missed** counts like a practice card. Tapping the notification opens the word's page in
+  the app.
+
+## When something goes wrong
+
+**Settings**, **Log**, **Share log** sends the app's log with the phone's details (model, Android
+version, battery setting, why Android last stopped the app). If Android stops the app, the next
+time you open it a notice on Home says when and why, with a fix.
+
+## Building from source
+
+Needs Node 22.13 or later and, for the Android app, JDK 21 and the Android SDK.
+
+```
+npm ci
+npm test                      # the screens, the conjugation engine, look-ups
+npm run test:java             # the Android side's plain-Java parts
+git clone https://github.com/doozan/spanish_data.git ../spanish_data
+git -C ../spanish_data checkout d23e4048b98f58fa75da92aa44295af418c31cd6   # scripts/dict/data.json
+npm run dict -- ../spanish_data   # builds dist-dict/es.db (about 35 s)
+npm run dict:check                # real look-ups against it
+npm run build                     # the screens in a browser: serve dist/ (dictionary included)
+npm run android:sync              # the Android project's files, dictionary included
+cd android && ./gradlew assembleDebug
+```
+
+GitHub Actions builds the signed APK on every push to `main` and makes a Release for each
+`v*` tag (`.github/workflows/android.yml`); it needs the repository secret
+`LL_KEYSTORE_PASSWORD`.
+
+### How it's laid out
+
+- `src/core/`: the dictionary look-ups, words and lists, spaced repetition, notification
+  questions, drills, import and backup. Language-neutral.
+- `src/lang/es/`: everything Spanish: the conjugation engine (Wiktionary's `{{es-conj}}`
+  rules, 8,710 of 8,828 verbs exactly as Wiktionary has them), finding the base word of a form
+  (pronouns attached too: dámelo, quédate), reflexive verbs, plurals and feminines.
+- `src/ui/`: the screens; `src/platform/`: Android (a Capacitor plugin) or a browser stand-in.
+- `android/app/src/main/java/org/lalangua/app/`: the Android side: the dictionary file, the
+  voice, notification questions and their alarm, listening, text in pictures, the popup over
+  other apps, the log.
+- `scripts/dict/`: builds the dictionary from spanish_data.
+
+Another language is a new `src/lang/<code>/` with the same exports as `src/lang/es/index.js`,
+and a dictionary builder for it.
+
+## Credits and licenses
+
+The app's code is © the La Langua contributors, under the GNU General Public License version 3
+only (`LICENSE`). As an additional permission under section 7 of the GPL, the app may be combined
+and distributed with Google Play services and ML Kit libraries (used to read text in pictures),
+under their own terms.
+
+The Spanish dictionary in the app is built from:
+
+- [Wiktionary](https://en.wiktionary.org) (meanings, word forms, conjugations), CC BY-SA, by
+  its contributors;
+- [Tatoeba](https://tatoeba.org) (example sentences), CC BY 2.0 FR, by its contributors;
+- [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave (how common each
+  word is, from film and TV subtitles), CC BY-SA 4.0;
+- as prepared by Jeff Doozan in [spanish_data](https://github.com/doozan/spanish_data), CC BY 4.0.
+
+The dictionary file is changed from these sources (shortened, combined, indexed) and is shared
+under CC BY-SA 4.0.

@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// The Android side, reached through the app's own Capacitor plugin ("Langua", in
+// android/app/src/main/java/org/lalangua/app/LanguaPlugin.java): the dictionary file, the
+// voice, notification practice, listening with the screen off, reading text in pictures, files,
+// the look-up popup over other apps, and the log.
+
+import { registerPlugin, Capacitor } from '@capacitor/core';
+import { App } from '@capacitor/app';
+
+const Langua = registerPlugin('Langua');
+
+function rowsToObjects(res) {
+  const cols = res.cols || [];
+  return (res.rows || []).map((r) => {
+    const o = {};
+    for (let i = 0; i < cols.length; i++) o[cols[i]] = r[i];
+    return o;
+  });
+}
+
+export const platform = {
+  native: true,
+  name: 'android',
+
+  // ---- dictionary ----
+  async dictOpen(lang) {
+    return Langua.dictOpen({ lang });
+  },
+  async dictAll(lang, sql, args = []) {
+    const res = await Langua.dictQuery({ lang, sql, args: args.map((a) => (a === null || a === undefined ? '' : String(a))) });
+    return rowsToObjects(res);
+  },
+
+  // ---- voice ----
+  async speak(text, { lang = 'es', rate = 1, flush = true } = {}) {
+    if (!text) return;
+    await Langua.speak({ text, lang, rate, flush });
+  },
+  async stopSpeaking() {
+    await Langua.stopSpeaking();
+  },
+  async ttsInfo(lang) {
+    return Langua.ttsInfo({ lang });
+  },
+  async ttsInstall() {
+    await Langua.ttsInstall();
+  },
+
+  // ---- notification practice ----
+  async quizSync(items, schedule) {
+    return Langua.quizSync({ items, schedule });
+  },
+  async quizJournal() {
+    const r = await Langua.quizJournal();
+    return r.entries || [];
+  },
+  async quizAck(upTo) {
+    await Langua.quizAck({ upTo });
+  },
+  async quizStatus() {
+    return Langua.quizStatus();
+  },
+  async quizTest() {
+    return Langua.quizTest();
+  },
+  async requestNotifications() {
+    return Langua.requestNotifications();
+  },
+
+  // ---- listening ----
+  async listenStart(items, opts) {
+    return Langua.listenStart({ items, ...opts });
+  },
+  async listenControl(action) {
+    return Langua.listenControl({ action });
+  },
+  async listenState() {
+    return Langua.listenState();
+  },
+  onListen(fn) {
+    Langua.addListener('listen', fn);
+  },
+
+  // ---- pictures ----
+  async ocr(source, uri) {
+    const r = await Langua.ocr({ source, uri: uri || '' });
+    // the picture is a file in the app's cache: the screens show it through Capacitor's server
+    if (r && r.path && !r.image) r.image = Capacitor.convertFileSrc(r.path);
+    return r;
+  },
+
+  // ---- files ----
+  async pickFiles({ mimes = ['*/*'], multiple = true } = {}) {
+    const r = await Langua.pickFiles({ mimes, multiple });
+    return (r.files || []).map((f) => ({ name: f.name, bytes: b64(f.base64) }));
+  },
+  async saveFile({ name, mime = 'text/plain', text }) {
+    return Langua.saveFile({ name, mime, text });
+  },
+  async shareFile({ name, mime = 'text/plain', text }) {
+    return Langua.shareFile({ name, mime, text });
+  },
+
+  async clipboard() {
+    const r = await Langua.clipboard();
+    return r.text || '';
+  },
+
+  // ---- the look-up popup over other apps ----
+  async launchInfo() {
+    return Langua.launchInfo();
+  },
+  onCapture(fn) {
+    Langua.addListener('capture', fn);
+  },
+  onOpenWord(fn) {
+    Langua.addListener('openWord', fn);
+  },
+  async closePopup() {
+    await Langua.closePopup();
+  },
+  async openApp(route = '') {
+    await Langua.openApp({ route });
+  },
+
+  // ---- staying on: battery and notification settings ----
+  async background() {
+    return Langua.background();
+  },
+  async allowBackground() {
+    await Langua.allowBackground();
+  },
+  async openNotificationSettings() {
+    await Langua.openNotificationSettings();
+  },
+  async openUnusedSettings() {
+    await Langua.openUnusedSettings();
+  },
+  async openAppSettings() {
+    await Langua.openAppSettings();
+  },
+
+  // ---- log ----
+  logWrite(line) {
+    Langua.logWrite({ level: line.level, area: line.area, text: line.text }).catch(() => {});
+  },
+  async logRead() {
+    const r = await Langua.logRead();
+    return r.lines || [];
+  },
+  async logClear() {
+    await Langua.logClear();
+  },
+  async deviceInfo() {
+    return Langua.deviceInfo();
+  },
+
+  // ---- app lifecycle ----
+  onResume(fn) {
+    App.addListener('resume', fn);
+  },
+  onPause(fn) {
+    App.addListener('pause', fn);
+  },
+  onBack(fn) {
+    App.addListener('backButton', fn);
+  },
+  exitApp() {
+    App.exitApp();
+  },
+};
+
+function b64(s) {
+  const bin = atob(s || '');
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}

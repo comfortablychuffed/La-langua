@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-android/
+dist-dict/
+out/
+# built into the app by npm run android:sync (from dist-dict/es.db)
+android/app/src/main/assets/dict/

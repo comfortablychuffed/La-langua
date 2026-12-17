@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// La Langua starts here: open the word store and the dictionary, then show either the app or,
+// when started from another app's text menu or share sheet, the look-up popup.
+
+import { platform } from 'platform:current';
+import { Store, IdbBackend, MemoryBackend } from './core/store.js';
+import { Library } from './core/library.js';
+import { Dictionary } from './core/dict.js';
+import { language } from './lang/index.js';
+import { App } from './ui/app.js';
+import { renderHome } from './ui/home.js';
+import { renderLookupTab, openLookup } from './ui/lookup.js';
+import { renderWordsTab, openWord, openList, importFiles } from './ui/words.js';
+import { renderSettings, notificationsPage, backgroundPage } from './ui/settings.js';
+import { runPractice } from './ui/practice.js';
+import { drillSetup } from './ui/drill.js';
+import { listenScreen } from './ui/listen.js';
+import { renderPopup } from './ui/popup.js';
+import { buildQueue, applyJournal, scheduleFrom } from './core/quiz.js';
+import { log, setLogSink, errorText } from './core/log.js';
+import { debounce } from './ui/dom.js';
+
+/* global __APP_VERSION__ */
+const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
+
+const screens = {
+  home: renderHome,
+  lookup: renderLookupTab,
+  words: renderWordsTab,
+  settings: renderSettings,
+  practice: runPractice,
+  drill: (app, opts) => drillSetup(app, opts),
+  listen: (app, opts) => listenScreen(app, opts),
+  notifications: notificationsPage,
+  background: backgroundPage,
+  word: openWord,
+  list: openList,
+  importFiles,
+};
+
+async function main() {
+  setLogSink((line) => platform.logWrite(line));
+  window.addEventListener('error', (e) => log.error('js', `${e.message} at ${e.filename}:${e.lineno}:${e.colno}`));
+  window.addEventListener('unhandledrejection', (e) => log.error('js', `unhandled: ${errorText(e.reason)}`));
+
+  let store;
+  try {
+    store = await Store.open(globalThis.indexedDB ? new IdbBackend(globalThis.indexedDB) : new MemoryBackend());
+  } catch (e) {
+    log.error('store', `Couldn't open the word store: ${errorText(e)}`);
+    store = await Store.open(new MemoryBackend());
+  }
+  store.onError = (e) => log.error('store', `write failed: ${errorText(e)}`);
+  const lib = new Library(store);
+  const lang = language(lib.settings().lang);
+  const dict = new Dictionary(lang, { all: (sql, args) => platform.dictAll(lang.code, sql, args) });
+  const dictReady = platform.dictOpen(lang.code).catch((e) => {
+    log.error('dict', `Couldn't open the dictionary: ${errorText(e)}`);
+    throw e;
+  });
+  dictReady.catch(() => {});
+  const app = new App({ platform, lib, dict, lang, version: VERSION, screens, dictReady });
+  window.__app = app;
+
+  // notification practice: answers in, fresh questions out
+  let syncing = null;
+  app.syncQuiz = () => {
+    if (syncing) return syncing;
+    syncing = syncQuiz(app)
+      .catch((e) => log.warn('quiz', `sync: ${errorText(e)}`))
+      .finally(() => (syncing = null));
+    return syncing;
+  };
+  const resync = debounce(() => app.syncQuiz(), 2500);
+  store.on((ev) => {
+    if (ev.store === 'words' || ev.store === 'cards' || (ev.store === 'kv' && ev.id === 'settings')) resync();
+  });
+
+  const launch = await platform.launchInfo().catch(() => ({}));
+  if (launch && launch.popup) {
+    log.info('app', `popup ${VERSION}: ${launch.capture ? launch.capture.kind : 'nothing'} captured`);
+    renderPopup(app, launch.capture);
+    platform.onCapture((c) => renderPopup(app, c));
+    platform.onBack(() => {
+      if (app.sheets.length) app.sheets[app.sheets.length - 1].close();
+      else if (!app.popup?.goBack()) app.popup?.close();
+    });
+    return;
+  }
+
+  log.info('app', `started ${VERSION} on ${platform.name}`);
+  app.start('home');
+  route(app, launch?.route || location.hash.slice(1));
+
+  platform.onBack(() => {
+    if (!app.back()) platform.exitApp();
+  });
+  platform.onResume(async () => {
+    try {
+      await store.reload();
+    } catch (e) {
+      log.warn('store', errorText(e));
+    }
+    await app.syncQuiz();
+    await checkStops(app);
+    if (!app.pages.length) app.refresh();
+    app.afterResume?.();
+  });
+  platform.onListen((st) => app.onListen?.(st));
+  platform.onOpenWord((d) => route(app, d.route || (d.wordId ? `word:${d.wordId}` : '')));
+
+  await app.syncQuiz();
+  await checkStops(app);
+  if (app.tabName === 'home' && !app.pages.length) app.refresh();
+}
+
+/** Opens what a notification or the popup asked for: word:<id>, practice:<id>, lookup:<text>. */
+function route(app, r) {
+  if (!r) return;
+  const [kind, ...rest] = r.split(':');
+  const arg = rest.join(':');
+  if (kind === 'word' && app.lib.word(arg)) openWord(app, arg);
+  else if (kind === 'practice' && app.lib.word(arg)) {
+    const ids = app.lib.cards(arg).filter((c) => app.lib.enabledModes().includes(c.mode)).map((c) => c.id);
+    runPractice(app, { cardIds: ids, title: 'Practice' });
+  } else if (kind === 'lookup' && arg) openLookup(app, decodeURIComponent(arg));
+  else if (kind === 'notifications') notificationsPage(app);
+}
+
+async function syncQuiz(app) {
+  const { platform, lib, lang, dict } = app;
+  const entries = await platform.quizJournal();
+  if (entries.length) {
+    const r = applyJournal(lib, entries);
+    await platform.quizAck(r.last);
+    if (r.applied) log.info('quiz', `${r.applied} answers from notifications`);
+  }
+  const s = lib.settings();
+  let verbs = [];
+  if (s.quiz.on && s.quiz.types.conj && s.drill.source === 'top') {
+    try {
+      await app.dictReady;
+      verbs = (await dict.topVerbs(s.drill.top)).map((l) => ({ word: l.word, conj: l.conj, meaning: l.meaning }));
+    } catch (e) {
+      log.warn('quiz', errorText(e));
+    }
+  }
+  const items = s.quiz.on ? buildQueue(lib, lang, { verbs }) : [];
+  const r = await platform.quizSync(items, scheduleFrom(s));
+  return r;
+}
+
+/**
+ * The kill notice: when Android (or the phone's battery manager) stopped the app since the
+ * last look, so notification questions stopped until now.
+ */
+async function checkStops(app) {
+  // only notification practice stops when Android stops the app; without it there's nothing to say
+  if (!app.lib.settings().quiz.on) return;
+  let b;
+  try {
+    b = await app.platform.background();
+  } catch {
+    return;
+  }
+  const seen = app.lib.store.kv('killSeen') || 0;
+  const k = (b.exits || []).find((x) => x.stopped && x.at > seen);
+  const missed = b.missedSince && b.missedSince > seen ? b.missedSince : 0;
+  if (!k && !missed) return;
+  const when = new Date(k ? k.at : missed).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  app.killNotice = {
+    title: 'Android stopped La Langua',
+    text: `${k ? `${when}: ${k.text}.` : `Notification questions stopped around ${when}.`} ${b.unrestricted ? 'Questions start again now that the app is open.' : 'Set the battery to Unrestricted so it doesn’t happen again.'}`,
+  };
+  log.warn('app', `kill notice: ${app.killNotice.text}`);
+}
+
+main().catch((e) => {
+  log.error('app', `start failed: ${errorText(e)}`);
+  document.getElementById('app').innerHTML = `<div style="padding:40px 20px;font:16px system-ui">La Langua couldn't start: ${String(e?.message || e)}</div>`;
+});

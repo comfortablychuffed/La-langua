@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Files the app hands to other apps: a photo the camera app saves for the app to read, and
+     files shared from the app (word lists, the log). -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="pictures" path="pictures/" />
+    <cache-path name="share" path="share/" />
+</paths>

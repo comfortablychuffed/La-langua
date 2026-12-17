@@ -1,0 +1,8 @@
+{
+  "appId": "org.lalangua.app",
+  "appName": "La Langua",
+  "webDir": "dist-android",
+  "android": {
+    "appendUserAgent": "LaLangua/0.1.0"
+  }
+}

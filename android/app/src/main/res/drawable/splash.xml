@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch screen before Android 12 (Android 12 and later draw their own from the theme). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/window_background"/>
+    <item android:width="112dp" android:height="112dp" android:gravity="center">
+        <shape android:shape="oval"><solid android:color="@color/brand"/></shape>
+    </item>
+    <item android:width="168dp" android:height="168dp" android:gravity="center" android:drawable="@drawable/ic_launcher_mark"/>
+</layer-list>

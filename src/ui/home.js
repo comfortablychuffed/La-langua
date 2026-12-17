@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Home: what's due, one button to practice, the other ways to practice, notification practice
+// at a glance, words you keep looking up, and a warning when Android stopped the app.
+
+import { esc, icon, onAct } from './dom.js';
+import { wordRow } from './parts.js';
+import { buildSession } from '../core/practice.js';
+import { nextTime, scheduleFrom } from '../core/quiz.js';
+import { clock, plural } from '../core/util.js';
+
+export function renderHome(app, view) {
+  const lib = app.lib;
+  const t = lib.totals();
+  const day = lib.day();
+  const streak = lib.streak();
+  const s = lib.settings();
+  const acc = day.reviewed ? Math.round((day.right / day.reviewed) * 100) : 0;
+  const newToday = Math.min(t.fresh, lib.newLeftToday());
+  const nothing = !t.due && !newToday;
+  const hero = t.words
+    ? `<div class="hero"><div class="label">${nothing ? 'All caught up' : 'Ready to practice'}</div>
+        <div class="big">${nothing ? '¡Bien!' : `${t.due} due${newToday ? ` · ${newToday} new` : ''}`}</div>
+        <div class="stats"><span>${icon('check', 'sm')} ${day.reviewed} today${day.reviewed ? ` · ${acc}%` : ''}</span><span>${icon('flame', 'sm')} ${plural(streak, 'day')}</span><span>${icon('book', 'sm')} ${plural(t.words, 'word')}</span></div>
+        <button class="btn" data-act="${nothing ? 'ahead' : 'practice'}">${icon('play', 'sm')} ${nothing ? 'Practice ahead' : 'Practice'}</button></div>`
+    : `<div class="card"><h2>Welcome to La Langua</h2>
+        <p class="muted" style="margin-top:0">Keep the words you meet, then practice them, even right in your notifications.</p>
+        <div class="list" style="box-shadow:none;border:1px solid var(--line)">
+          <div class="item"><span class="ic">${icon('search', 'sm')}</span><div class="grow"><div class="t">Look words up from any app</div><div class="s">Select a word (in Translate, news, posts), then pick <b>La Langua</b> in the menu.</div></div></div>
+          <button class="item" data-act="import"><span class="ic">${icon('upload', 'sm')}</span><div class="grow"><div class="t">Bring in your word lists</div><div class="s">CSV files or a zip of decks; each file becomes a list.</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+          <button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Practice in notifications</div><div class="s">A question every couple of hours, answered right there.</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+        </div></div>`;
+  const sched = scheduleFrom(s);
+  const next = nextTime(sched);
+  const notif = s.quiz.on
+    ? `<button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Notification practice is on</div><div class="s">${s.quiz.pausedUntil > Date.now() ? `Paused until ${new Date(s.quiz.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : `Every ${everyText(s.quiz.everyMin)}, ${clock(s.quiz.startMin)}–${clock(s.quiz.endMin)}${next ? ` · next about ${new Date(next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}`}</div></div><span class="chev">${icon('chev', 'sm')}</span></button>`
+    : t.words
+      ? `<button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Practice in notifications</div><div class="s">Off. Turn on for a question every couple of hours.</div></div><span class="chev">${icon('chev', 'sm')}</span></button>`
+      : '';
+  const keepLooking = lib
+    .recentLookups(200)
+    .filter((r) => r.count >= 3 && !r.added && r.lemmaId != null && !lib.wordsForLemma(r.lemmaId).length)
+    .slice(0, 4);
+  const recent = lib.words().slice(0, 5);
+  view.innerHTML = `<header class="big"><h1>La <span>Langua</span></h1><span class="pill accent">${esc(app.lang.nativeName)}</span></header>
+    ${killNotice(app)}
+    ${hero}
+    <div class="tiles">
+      <button class="tile" data-act="lookup"><span class="ic">${icon('search')}</span><span class="t">Look up</span><span class="s">Type, paste or a picture</span></button>
+      <button class="tile" data-act="listen"><span class="ic">${icon('headphones')}</span><span class="t">Listen</span><span class="s">Hands free, screen off</span></button>
+      <button class="tile" data-act="drill"><span class="ic">${icon('pen')}</span><span class="t">Conjugate</span><span class="s">Tenses and persons you pick</span></button>
+      <button class="tile" data-act="ear"><span class="ic">${icon('ear')}</span><span class="t">By ear</span><span class="s">Hear it, know it</span></button>
+    </div>
+    ${notif ? `<div class="list">${notif}</div>` : ''}
+    ${keepLooking.length ? `<div class="section-title">You keep looking these up</div><div class="list">${keepLooking.map((r) => `<button class="item" data-act="look" data-text="${esc(r.text)}"><div class="grow"><div class="t">${esc(r.lemma || r.text)}</div><div class="s ellipsis">${esc(r.meaning || '')}</div></div><span class="pill warn">${r.count}×</span></button>`).join('')}</div>` : ''}
+    ${recent.length ? `<div class="section-title">Recently added</div><div class="list">${recent.map((w) => wordRow(lib, w)).join('')}</div>` : ''}`;
+  onAct(view, {
+    practice: () => startSession(app, { kind: 'mixed' }),
+    ahead: () => startSession(app, { kind: 'all' }),
+    lookup: () => app.tab('lookup'),
+    listen: () => app.screens.listen(app),
+    drill: () => app.screens.drill(app),
+    ear: () => {
+      const ids = buildSession(lib, { kind: 'ear' });
+      if (!ids.length) return app.toast('Add some words first');
+      app.screens.practice(app, { cardIds: ids, title: 'By ear' });
+    },
+    notif: () => app.screens.notifications(app),
+    import: () => app.screens.importFiles(app),
+    look: async (el) => (await import('./lookup.js')).openLookup(app, el.dataset.text),
+    word: (el) => app.screens.word(app, el.dataset.id),
+    killFix: () => app.screens.background(app),
+    killOk: () => {
+      app.killNotice = null;
+      app.platform.background().catch(() => {});
+      app.lib.store.kv('killSeen', Date.now());
+      app.refresh();
+    },
+  });
+}
+
+export function startSession(app, { kind = 'mixed', listId = 'all', title = 'Practice' } = {}) {
+  const ids = buildSession(app.lib, { kind, listId });
+  if (!ids.length) {
+    app.toast(app.lib.words().length ? 'Nothing to practice right now' : 'Add some words first');
+    return;
+  }
+  app.screens.practice(app, { cardIds: ids, title });
+}
+
+function everyText(min) {
+  if (min < 60) return `${min} min`;
+  const h = min / 60;
+  return h === 1 ? 'hour' : `${h} hours`;
+}
+
+/** The warning when Android or the phone's battery manager stopped the app. */
+function killNotice(app) {
+  const k = app.killNotice;
+  if (!k) return '';
+  return `<div class="notice warn">${icon('warn')}<div class="grow"><b>${esc(k.title)}</b><div class="small">${esc(k.text)}</div>
+    <div class="btns"><button class="btn sm" data-act="killOk">OK</button><button class="btn sm primary" data-act="killFix">Fix it</button></div></div></div>`;
+}

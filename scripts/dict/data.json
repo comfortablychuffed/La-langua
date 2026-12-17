@@ -1,0 +1,5 @@
+{
+  "repo": "https://github.com/doozan/spanish_data.git",
+  "commit": "d23e4048b98f58fa75da92aa44295af418c31cd6",
+  "note": "The Spanish dictionary is built from this commit of spanish_data (Wiktionary, Tatoeba, FrequencyWords). Change the commit to build from newer data; the build checks the conjugation engine against it."
+}

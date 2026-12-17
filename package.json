@@ -1,0 +1,29 @@
+{
+  "name": "la-langua",
+  "version": "0.1.0",
+  "description": "Open-source vocabulary app for Android: look words up from any app, keep the ones you want, practice them in notifications.",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dict": "node scripts/dict/build-es.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:java": "node scripts/test-java.mjs",
+    "android:sync": "node scripts/build.mjs --android && cap sync android",
+    "dict:check": "node scripts/dict/check-es.mjs"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3",
+    "esbuild": "0.28.2",
+    "sql.js": "1.13.0"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.6.3"
+  }
+}
