@@ -43,6 +43,9 @@ adb root > /dev/null 2>&1
 sleep 3
 adb wait-for-device
 adb install -r -g "$APK" || { warn "The APK didn't install"; exit 0; }
+sleep 8
+# an emulator just booted may show "isn't responding" for its launcher: close such dialogs
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1
 echo "::endgroup::"
 
 if adb shell dumpsys package $PKG | grep -q "android.permission.INTERNET"; then
@@ -171,11 +174,10 @@ fi
 # input" skip Android's accessibility filter, so they'd never reach the service).
 VOLDEV=$(adb shell getevent -pl 2> /dev/null | tr -d '\r' | awk '/add device/ {dev = $4} /KEY_VOLUMEUP/ {print dev; exit}')
 echo "volume-up device: $VOLDEV"
-press() {  # seconds to hold volume up
-  adb shell "sendevent $VOLDEV 1 115 1; sendevent $VOLDEV 0 0 0"
-  sleep "$1"
-  adb shell "sendevent $VOLDEV 1 115 0; sendevent $VOLDEV 0 0 0"
+press() {  # seconds to hold volume up (down and up in one shell, so adb's own delay doesn't add)
+  adb shell "sendevent $VOLDEV 1 115 1; sendevent $VOLDEV 0 0 0; sleep $1; sendevent $VOLDEV 1 115 0; sendevent $VOLDEV 0 0 0"
 }
+starts() { applog | grep -c 'started (volume button)'; }
 volumes() { for st in 2 3 5; do adb shell cmd media_session volume --stream $st --get 2> /dev/null | grep -o 'volume is [0-9]*' | tr '\n' ' '; done; }
 
 adb shell input keyevent KEYCODE_HOME
@@ -198,10 +200,11 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' &
   if [ -z "$VOLDEV" ]; then
     warn "No input device with a volume-up key on the emulator"
   else
+    n0=$(starts)
     press 1.2
     sleep 3
     shot 13-volume-frozen
-    if applog | tail -12 | grep -q 'started (volume button)'; then
+    if [ "$(starts)" -gt "$n0" ]; then
       note "Holding volume up started a capture"
     else
       warn "Holding volume up didn't start a capture: $(applog | tail -4 | tr '\n' '|')"
@@ -209,12 +212,13 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' &
     adb shell input keyevent KEYCODE_BACK
     sleep 3
     before=$(volumes)
-    press 0.1
+    n0=$(starts)
+    press 0.05
     sleep 1
     shot 14-quick-press
     after=$(volumes)
-    if applog | tail -4 | grep -q 'started (volume button)'; then warn "A quick press started a capture"; fi
-    note "Quick volume-up press: ring/media/notification $before -> $after"
+    if [ "$(starts)" -gt "$n0" ]; then warn "A quick press started a capture"; else note "A quick press didn't start a capture (it goes to Android's volume: see the screenshot)"; fi
+    note "Quick volume-up press: ring/media/notification $before -> $after (with nothing playing, Android's first press only shows the volume slider)"
   fi
 else
   warn "Couldn't reach the Circle to look up settings in the app: $(texts | cut -c1-300)"
