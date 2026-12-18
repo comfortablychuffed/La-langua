@@ -19,7 +19,7 @@ import java.io.IOException;
 
 /**
  * Text in a picture (a screenshot of subtitles or a post, a photo of a TV or a page), read on
- * the phone by Google's ML Kit through Google Play services. Returns each word with its box, in
+ * the phone by Google's ML Kit (packed into the app; nothing is sent). Returns each word with its box, in
  * the picture's own coordinates turned upright, so the screen can outline the words on it.
  */
 final class Ocr {
@@ -60,8 +60,7 @@ final class Ocr {
                 rec.close();
                 String m = String.valueOf(e.getMessage());
                 LanguaApp.log(ctx, "Reading text failed: " + m);
-                if (m.toLowerCase(java.util.Locale.ROOT).contains("download")) done.fail("The text reader is still being downloaded by Google Play services. Try again in a minute.");
-                else done.fail("Couldn't read the text in that picture");
+                done.fail("Couldn't read the text in that picture");
             });
     }
 

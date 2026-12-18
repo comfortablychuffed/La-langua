@@ -23,6 +23,7 @@ public class MainActivity extends BridgeActivity {
         route = routeOf(first);
         registerPlugin(LanguaPlugin.class);
         super.onCreate(savedInstanceState);
+        Hardening.webView(bridge);
         // The screens run in WebView's own process. Android may end that process to free memory,
         // most often while the app sits in the background. Left unhandled, that ends the whole
         // app (and listening with it). Handled, only the screens close: the activity finishes, or

@@ -10,7 +10,7 @@ import java.util.TimeZone;
 
 /**
  * Tests for the plain-Java parts of the Android side (log file, answer journal, question
- * schedule, exit reasons), on any JDK: npm run test:java
+ * schedule, exit reasons, which words a stroke picks), on any JDK: npm run test:java
  */
 public final class CoreTest {
     private static int failures = 0;
@@ -21,6 +21,17 @@ public final class CoreTest {
             failures++;
             System.out.println("FAIL " + what);
         }
+    }
+
+    /** Points around an ellipse, like a finger circling: n points, open at the end. */
+    private static float[] ellipse(float cx, float cy, float rx, float ry, int n) {
+        float[] xy = new float[2 * n];
+        for (int i = 0; i < n; i++) {
+            double a = 2 * Math.PI * i / n;
+            xy[2 * i] = (float) (cx + rx * Math.cos(a));
+            xy[2 * i + 1] = (float) (cy + ry * Math.sin(a));
+        }
+        return xy;
     }
 
     public static void main(String[] args) throws Exception {
@@ -84,6 +95,44 @@ public final class CoreTest {
         check(!ExitText.stopped(3, 0), "low memory doesn't");
         check(!ExitText.stopped(2, 9), "a plain kill doesn't (alarms stay)");
         check(ExitText.reason(10).contains("Force stop"), "plain words for force stop");
+
+        // ---- Circle to look up: which words a stroke picks
+        // two lines of one paragraph, as the screen reader finds them
+        List<Lasso.Word> ws = new java.util.ArrayList<>();
+        String[] l0 = { "Pintamos", "el", "techo", "del", "salón" };
+        float[] x0 = { 0, 110, 150, 260, 320 }, x1 = { 100, 140, 250, 310, 420 };
+        for (int i = 0; i < l0.length; i++) ws.add(new Lasso.Word(l0[i], x0[i], 0, x1[i], 40, 0, 0, i));
+        ws.add(new Lasso.Word("de", 0, 60, 40, 100, 0, 1, 5));
+        ws.add(new Lasso.Word("blanco.", 50, 60, 170, 100, 0, 1, 6));
+        ws.add(new Lasso.Word("¿Y", 0, 200, 40, 240, 1, 2, 7));
+        ws.add(new Lasso.Word("tú?", 50, 200, 110, 240, 1, 2, 8));
+        Lasso.Pick p = Lasso.pick(ws, ellipse(200, 20, 62, 32, 28), 28, 1f);
+        check("techo".equals(p.text) && "loop".equals(p.kind), "a circle around a word picks it: " + p.text);
+        check("Pintamos el techo del salón de blanco.".equals(p.context), "with its sentence as context: " + p.context);
+        p = Lasso.pick(ws, ellipse(180, 20, 82, 34, 32), 32, 1f);
+        check("el techo".equals(p.text), "a circle around two words picks both: " + p.text);
+        p = Lasso.pick(ws, new float[] { 152, 50, 200, 51, 250, 50, 306, 52 }, 4, 1f);
+        check("techo del".equals(p.text) && "line".equals(p.kind), "an underline picks the words above it: " + p.text);
+        p = Lasso.pick(ws, new float[] { 322, 20, 360, 21, 400, 19, 418, 20 }, 4, 1f);
+        check("salón".equals(p.text), "a line through a word picks it: " + p.text);
+        p = Lasso.pick(ws, new float[] { 200, 22 }, 1, 1f);
+        check("techo".equals(p.text) && "tap".equals(p.kind), "a tap picks the word under it: " + p.text);
+        p = Lasso.pick(ws, new float[] { 600, 600 }, 1, 1f);
+        check(p.isEmpty(), "a tap far from words picks nothing");
+        p = Lasso.pick(ws, ellipse(55, 220, 75, 34, 30), 30, 1f);
+        check("Y tú".equals(p.text), "marks around the picked text go: " + p.text);
+        p = Lasso.pick(ws, new float[] { 260, 20, 420, 20, 300, 80, 10, 80 }, 4, 1f);
+        check("del salón de blanco".equals(p.text), "a stroke over two lines picks across them: " + p.text);
+        List<Lasso.Word> hy = new java.util.ArrayList<>();
+        hy.add(new Lasso.Word("una", 0, 0, 60, 40, 0, 0, 0));
+        hy.add(new Lasso.Word("pala-", 70, 0, 160, 40, 0, 0, 1));
+        hy.add(new Lasso.Word("bra", 0, 50, 60, 90, 0, 1, 2));
+        hy.add(new Lasso.Word("nueva.", 70, 50, 170, 90, 0, 1, 3));
+        p = Lasso.pick(hy, new float[] { 80, 20, 150, 20, 150, 45, 30, 45, 30, 70 }, 5, 1f);
+        check("palabra".equals(p.text), "a word broken at the end of a line is joined: " + p.text);
+        check(Lasso.trimPunct("«hola,»").equals("hola") && Lasso.trimPunct("¡Ya!").equals("Ya"), "quotes and marks trimmed");
+        check(Lasso.isLoop(ellipse(0, 0, 100, 50, 24), 24, 200, 100, 1f), "an ellipse is a loop");
+        check(!Lasso.isLoop(new float[] { 0, 0, 100, 10, 0, 20, 100, 30, 0, 40, 100, 50, 0, 60 }, 7, 100, 60, 1f), "a zigzag isn't");
 
         if (failures > 0) {
             System.out.println(failures + " failed");

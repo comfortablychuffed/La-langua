@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Settings: practice, notification practice, the voice, staying on in the background (battery
-// settings, and why Android last stopped the app), your data (import, export, backup), the
-// log, and about (version, dictionary, credits).
+// Settings: practice, notification practice, the voice, Circle to look up (the bubble and the
+// volume button), staying on in the background (battery settings, and why Android last stopped
+// the app), your data (import, export, backup), the log, and about (version, dictionary,
+// credits, privacy).
 
 import { esc, icon, onAct, switchRow } from './dom.js';
 import { SMART } from '../core/library.js';
@@ -20,6 +21,7 @@ export function renderSettings(app, view) {
   view.innerHTML = `<header class="big"><h1>Settings</h1></header>
     <div class="list">
       <button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Notification practice</div><div class="s">${s.quiz.on ? `On · every ${s.quiz.everyMin >= 60 ? `${s.quiz.everyMin / 60} h` : `${s.quiz.everyMin} min`}` : 'Off'}</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+      <button class="item" data-act="capture"><span class="ic">${icon('lasso', 'sm')}</span><div class="grow"><div class="t">Circle to look up</div><div class="s">Circle a word in any app: a bubble or a volume button</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="voice"><span class="ic">${icon('speaker', 'sm')}</span><div class="grow"><div class="t">Voice</div><div class="s">Speed ${s.voice.rate.toFixed(2)}×</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="background"><span class="ic">${icon('battery', 'sm')}</span><div class="grow"><div class="t">Staying on</div><div class="s">Battery settings, and when Android stopped the app</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
     </div>
@@ -56,6 +58,7 @@ export function renderSettings(app, view) {
   });
   onAct(view, {
     notif: () => notificationsPage(app),
+    capture: () => capturePage(app),
     voice: () => voicePage(app),
     background: () => backgroundPage(app),
     import: () => importFiles(app),
@@ -228,6 +231,81 @@ function voicePage(app) {
   });
 }
 
+// ---- Circle to look up ---------------------------------------------------------------------------
+
+/**
+ * Circle to look up: Android's accessibility switch for La Langua's capture service (with the
+ * way around Android's "Restricted setting" block for apps installed from an APK), the bubble,
+ * the volume button, and plainly what the service can and can't see.
+ */
+export function capturePage(app) {
+  app.page('Circle to look up', (view, page) => {
+    let st = null;
+    const draw = () => {
+      if (!st) {
+        view.innerHTML = '<div class="empty">Checking…</div>';
+        return;
+      }
+      if (!st.supported) {
+        view.innerHTML = `<div class="card"><p style="margin:0">Circle to look up needs Android 11 or later. On this phone, take a screenshot and share it to La Langua, or use the camera button on the Look up tab.</p></div>`;
+        return;
+      }
+      const ok = st.on;
+      view.innerHTML = `<div class="card"><p style="margin:0">Circle a word in any app (Reddit, Instagram, a paused show) even where you can't select text. Tap the bubble or hold a volume button: the screen freezes. Circle, underline or tap the words; La Langua opens with them in a box you can fix, and <b>Add</b>.</p></div>
+        <div class="list">
+          <div class="set"><span style="color:${ok ? 'var(--good)' : 'var(--warn)'}">${icon(ok ? 'check' : 'warn')}</span><div class="grow"><div class="t">Screen capture service</div><div class="s">${ok ? (st.running ? 'On' : 'On (starting…)') : 'Off: turn it on in Android’s accessibility settings'}</div></div>${ok ? '' : '<button class="btn sm primary" data-act="turnOn">Turn on</button>'}</div>
+        </div>
+        ${ok ? '' : `<div class="card"><h3>Turning it on</h3><ol class="small steps">
+          <li>Tap <b>Turn on</b>. In Accessibility, open <b>La Langua: Circle to look up</b> (it may be under <b>Installed apps</b> or <b>Downloaded apps</b>) and switch it on.</li>
+          <li>If Android says <b>Restricted setting</b> (it does for apps installed from an APK): come back here, tap <b>App info</b>, then <b>⋮</b> at the top right, <b>Allow restricted settings</b>, and confirm. Then try step 1 again.</li>
+          <li>Android warns that the app could see your screen. Here’s what it does with that: <b>What it can see</b>, below.</li></ol>
+          <div class="btns"><button class="btn sm" data-act="appInfo">App info</button><button class="btn sm primary" data-act="turnOn">Turn on</button></div></div>`}
+        <div class="list">
+          ${switchRow({ id: 'bubble', title: 'Floating bubble', sub: 'Over other apps. Drag it where you like; tap it to circle.', on: st.bubble })}
+          ${switchRow({ id: 'volume', title: 'Hold a volume button', sub: 'Hold for half a second. A quick press still changes the volume.', on: st.volume })}
+          <div class="set"><div class="grow"><div class="t">Which button</div></div><select class="inline" data-cap="volumeKey" ${st.volume ? '' : 'disabled'}><option value="up" ${st.volumeKey !== 'down' ? 'selected' : ''}>Volume up</option><option value="down" ${st.volumeKey === 'down' ? 'selected' : ''}>Volume down</option></select></div>
+        </div>
+        <div class="card"><h3>${icon('shield', 'sm')} What it can see</h3><ul class="small steps">
+          <li>The screen, once, when you tap the bubble or hold the button. Never at any other time: it asks Android for no screen content and no events, so it can’t read or follow what you do in apps.</li>
+          <li>The picture is read on the phone and let go when the popup opens. A small crop of what you circled is kept for the popup and deleted within minutes.</li>
+          <li>La Langua has no internet permission. Nothing it sees, and nothing in your word list, can be sent anywhere.</li>
+          <li>With <b>Hold a volume button</b> on, Android passes button presses through it so it can tell when you hold that button; it ignores every other button and keeps nothing. Off, it gets no button presses at all.</li>
+          <li>Apps that block screenshots (most streaming video, banking) show up black: use a photo of the screen instead.</li></ul></div>`;
+      view.querySelectorAll('[data-key]').forEach((el) => (el.dataset.cap = el.dataset.key));
+    };
+    const load = async () => {
+      try {
+        st = await app.platform.captureStatus();
+      } catch (e) {
+        log.warn('capture', errorText(e));
+        st = { supported: false };
+      }
+      draw();
+    };
+    view.addEventListener('change', async (e) => {
+      const k = e.target.dataset.cap;
+      if (!k) return;
+      const v = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
+      try {
+        await app.platform.captureSet({ [k]: v });
+      } catch (err) {
+        log.warn('capture', errorText(err));
+      }
+      st = { ...st, [k]: v };
+      draw();
+    });
+    onAct(view, {
+      turnOn: () => app.platform.captureOpenSettings(),
+      appInfo: () => app.platform.openAppSettings(),
+    });
+    page.refresh = load;
+    draw();
+    load();
+    // after coming back from Android's settings
+    app.afterResume = () => document.body.contains(view) && load();
+  });
+}
+
 // ---- staying on --------------------------------------------------------------------------------
 
 export function backgroundPage(app) {
@@ -356,6 +434,7 @@ function aboutPage(app) {
       <div class="card"><h3>Spanish dictionary</h3>${info.error ? `<p>${esc(info.error)}</p>` : `<p class="small" style="margin:0">${esc(Number(info.words || 0).toLocaleString())} words · ${esc(Number(info.sentences || 0).toLocaleString())} example sentences · built ${esc(info.built || '')}</p>`}
         <p class="small muted">${esc(info.credits || '')}</p>
         <p class="small muted">Wiktionary content is shared under CC BY-SA; Tatoeba sentences under CC BY 2.0 FR. The dictionary file is changed from those sources (shortened, combined).</p></div>
-      <div class="card"><h3>Text in pictures</h3><p class="small muted" style="margin:0">Read on the phone by Google ML Kit, through Google Play services. Pictures aren't sent anywhere.</p></div>`;
+      <div class="card"><h3>Text in pictures and on the screen</h3><p class="small muted" style="margin:0">Read on the phone by Google ML Kit, packed into the app.</p></div>
+      <div class="card"><h3>Privacy</h3><p class="small" style="margin:0">La Langua has no internet permission: it can't send anything anywhere. No account, no ads, no tracking. Your words, practice history and the log stay on this phone (and in backup files you make). It's left out of Android's cloud backup.</p></div>`;
   });
 }

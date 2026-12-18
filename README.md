@@ -10,7 +10,11 @@ there: **Add** it, or **Skip** an obscure word you don't want to spend effort on
 the words you kept, including right in notifications ("What does pagar mean?" → Reveal →
 ✓ Got it / ✗ Missed) without opening the app.
 
-The dictionary is in the app and works offline. Your words stay on your phone.
+Where you can't select text (Reddit, Instagram, a paused show), **Circle to look up**: tap the
+La Langua bubble or hold a volume button, and circle the word on the frozen screen.
+
+The dictionary is in the app and works offline. The app has no internet permission: your words
+stay on your phone, and nothing is sent anywhere.
 
 ## Install
 
@@ -40,11 +44,57 @@ fingerprint (Android's package installer, or `apksigner verify --print-certs`):
 - **From another app**: select the word, then **La Langua** in the menu that appears (on some
   phones it's under ⋮). Select a whole sentence to get its words as buttons to tap, or
   **Look up all of it** for a phrase. **Share** text to La Langua works too.
-- **From a show or a meme**: take a screenshot and share it to La Langua, or use the camera
-  button in the popup or on the **Look up** tab. The text is found on the phone (Google ML Kit
-  through Google Play services) and each word is outlined to tap. The first time, Play services
-  may need a minute to download the text reader.
+- **Anywhere, by circling it**: see **Circle to look up**, below.
+- **From a screenshot or a photo**: share a screenshot to La Langua, or use the camera button in
+  the popup or on the **Look up** tab. The text is found on the phone (Google ML Kit, packed into
+  the app) and each word is outlined to tap.
 - **In the app**: the **Look up** tab. Type (suggestions as you type) or paste.
+
+The popup shows what it's looking up in a box at the top: fix it there if the selection or the
+circle caught too much or too little, and it looks it up again.
+
+## Circle to look up
+
+For apps where you can't select text. Android 11 or later.
+
+1. **Settings**, **Circle to look up**, **Turn on**. In Android's accessibility settings, open
+   **La Langua: Circle to look up** (under **Installed apps** or **Downloaded apps**) and switch
+   it on.
+2. If Android says **Restricted setting** (it does for apps installed from an APK): back in La
+   Langua tap **App info**, then **⋮** at the top right, **Allow restricted settings**, confirm,
+   and switch it on again.
+3. A small La Langua bubble now floats over other apps; drag it where you like. Tap it: the
+   screen freezes. Circle the word (or underline it, or tap it). The popup opens with what you
+   circled in a box (fix it if it was misread) and the card below: **Add**.
+4. Or hold a volume button (switch it on in the same settings, and pick up or down). Hold it for
+   half a second; a quick press still changes the volume.
+
+✕, Back, or a minute without drawing closes the frozen screen. Apps that block screenshots
+(most streaming video, banking) come out black: use a photo of the screen instead.
+
+## Privacy and security
+
+- **No internet.** The app doesn't have Android's INTERNET permission (the build fails if it
+  ever does), so nothing in it can be sent anywhere: not your words, not what you circle, not the
+  log. No account, no ads, no analytics. The dictionary and the text reader are in the app.
+- **Circle to look up** is an accessibility service, and Android warns that such a service could
+  see your screen. This one asks Android for no screen content and no events: it can't read what
+  apps show or follow what you do. It takes a picture of the screen only when you tap the bubble
+  or hold the button; the picture is read on the phone and let go, and a small crop of what you
+  circled is kept for the popup and deleted within minutes. While the volume option is on,
+  button presses pass through it so it can tell when you hold that button; it ignores the rest
+  and keeps nothing. Turn it off at any time in Android's accessibility settings.
+- **What the app keeps**: your words, lists, practice history, settings and the log, in the
+  app's private storage. They're left out of Android's cloud backup; Settings → **Back up
+  everything** makes a file you keep yourself (plain JSON: keep it somewhere you trust).
+- **What other apps can send it**: selected or shared text (cut to 2,000 characters) and shared
+  pictures (only from another app's content link). Its screens can't open links to websites
+  (except the project's own page, in your browser), read files directly, or use location.
+- **Permissions**: notifications (practice questions); start at boot (so questions keep coming
+  after a restart); media playback in the background and keeping the processor awake (listening
+  with the screen off); asking to ignore battery optimization (only when you tap Allow); and
+  network state (asked for by Google's text reader: it only tells whether the phone is online,
+  and without the internet permission the app can't use the connection).
 
 Every card shows how common the word is, and how many times you've looked it up: a word you keep
 looking up is one to add. **Home** lists the ones you keep looking up.
@@ -93,7 +143,8 @@ cd android && ./gradlew assembleDebug
 
 GitHub Actions builds the signed APK on every push to `main` and makes a Release for each
 `v*` tag (`.github/workflows/android.yml`); it needs the repository secret
-`LL_KEYSTORE_PASSWORD`.
+`LL_KEYSTORE_PASSWORD`. It checks the APK's permissions (no INTERNET) and runs it on an Android
+emulator, trying the popup and Circle to look up (`scripts/ci/smoke.sh`).
 
 ### How it's laid out
 
@@ -105,7 +156,8 @@ GitHub Actions builds the signed APK on every push to `main` and makes a Release
 - `src/ui/`: the screens; `src/platform/`: Android (a Capacitor plugin) or a browser stand-in.
 - `android/app/src/main/java/org/lalangua/app/`: the Android side: the dictionary file, the
   voice, notification questions and their alarm, listening, text in pictures, the popup over
-  other apps, the log.
+  other apps, Circle to look up (`CaptureService`, `CaptureView`, `Bubble`, and `Lasso`, which
+  decides which words a stroke picks), the log.
 - `scripts/dict/`: builds the dictionary from spanish_data.
 
 Another language is a new `src/lang/<code>/` with the same exports as `src/lang/es/index.js`,

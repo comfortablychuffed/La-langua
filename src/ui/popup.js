@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // The look-up popup over other apps. Select a word in Google Translate, a news site or a post,
-// pick "La Langua" in the menu (or Share it), and this sheet slides up over that app: the word
-// card with Add and Skip. When you're done it closes and you're back where you were.
+// pick "La Langua" in the menu (or Share it), or circle it on the screen (Circle to look up),
+// and this sheet slides up over that app: what's being looked up, in a box you can fix, and the
+// word card with Add and Skip. When you're done it closes and you're back where you were.
 // A longer selection shows its words to tap; a shared screenshot shows the text found in it.
 
-import { esc, icon, onAct } from './dom.js';
+import { esc, icon, onAct, debounce } from './dom.js';
 import { WordCard, pictureSheet, readPicture } from './lookup.js';
 import { log, errorText } from '../core/log.js';
 
@@ -71,10 +72,80 @@ export function renderPopup(app, capture) {
     return;
   }
   const text = String(capture.text || '').trim().replace(/\s+/g, ' ');
+  // circled on the screen: exactly what was circled, to check (the reader can misread a letter)
+  if (capture.kind === 'screen') {
+    showEditable(app, text, { context: String(capture.context || ''), source: 'screen', image: capture.image || '' });
+    return;
+  }
   const words = app.lang.words(text);
   // a sentence or more: tap the words you want; a word or a short phrase: straight to the card
   if (words.length > 4 || text.length > 48) showSentence(app, text, app.popup);
-  else showCard(app, text, { context: '' }, app.popup);
+  else showEditable(app, text, { source: 'select' });
+}
+
+/**
+ * The word card under a box with the text being looked up, to fix before adding: a letter the
+ * screen reader got wrong, an extra word, a word cut off. Changing it looks it up again; Add
+ * adds what the card shows (until the new text is looked up, the button is Look up instead).
+ */
+export function showEditable(app, text, { context = '', source = 'select', image = '' } = {}, popup = app.popup) {
+  popup.body.innerHTML = `<div class="pedit">
+      ${image ? `<img class="pcrop" src="${esc(image)}" alt="What you circled">` : ''}
+      <input class="input" id="pq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type the word or phrase" aria-label="Text to look up">
+      ${context ? `<div class="pctx small muted">“${esc(context)}”</div>` : ''}
+    </div><div id="pcard"></div>`;
+  const input = popup.body.querySelector('#pq');
+  input.value = text;
+  const host = popup.body.querySelector('#pcard');
+  const card = new WordCard(app, host, {
+    mode: 'popup',
+    context,
+    source,
+    actionsEl: popup.foot,
+    onDone: (what) => {
+      if (what === 'added') setTimeout(popup.close, 700);
+      else if (!popup.goBack?.()) popup.close();
+    },
+  });
+  let looked = '';
+  const empty = () => {
+    host.innerHTML = `<div class="empty">Type the word or phrase you saw.</div>`;
+    popup.foot.innerHTML = `<button class="btn block" data-act="x">Close</button>`;
+  };
+  const look = () => {
+    const t = input.value.trim().replace(/\s+/g, ' ');
+    if (!t) {
+      looked = '';
+      empty();
+      return;
+    }
+    if (t === looked && card.res) {
+      card.render();
+      return;
+    }
+    looked = t;
+    card.load(t);
+  };
+  const later = debounce(look, 700);
+  input.addEventListener('input', () => {
+    // the card still shows the old text: Add would add that, so offer the new look-up instead
+    popup.foot.innerHTML = `<button class="btn block primary" data-act="go">${icon('search')} Look up</button>`;
+    later();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      input.blur();
+      look();
+    }
+  });
+  onAct(popup.foot, { go: () => look(), x: () => popup.close() });
+  if (text) look();
+  else {
+    empty();
+    setTimeout(() => input.focus(), 200);
+  }
+  return card;
 }
 
 /** The word card inside the popup. */

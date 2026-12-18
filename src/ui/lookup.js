@@ -23,7 +23,7 @@ export function renderLookupTab(app, view) {
       <button class="iconbtn accent" data-act="picture" aria-label="From a picture">${icon('camera')}</button></div>
     <div id="sugg"></div>
     <div class="section-title">Recent look-ups</div>
-    ${recent.length ? `<div class="list">${recent.map(recentRow).join('')}</div>` : emptyState('search', 'Words you look up show here, with how many times.<br>Tip: in any app, select a word and pick <b>La Langua</b> from the menu.')}`;
+    ${recent.length ? `<div class="list">${recent.map(recentRow).join('')}</div>` : emptyState('search', 'Words you look up show here, with how many times.<br>Tip: in any app, select a word and pick <b>La Langua</b> from the menu, or turn on <b>Circle to look up</b> in Settings to circle words anywhere.')}`;
   const q = view.querySelector('#q');
   const sugg = view.querySelector('#sugg');
   const showSuggestions = debounce(async () => {
@@ -135,17 +135,24 @@ export class WordCard {
 
   async load(text, { push = false } = {}) {
     if (push && this.res) this.history.push({ res: this.res, sel: this.sel });
+    // a newer look-up (the text was edited meanwhile) wins over this one
+    const seq = (this.seq = (this.seq || 0) + 1);
     this.host.innerHTML = `<div class="empty">Looking up “${esc(text)}”…</div>`;
+    let res;
     try {
       await this.app.dictReady;
-      this.res = await this.app.dict.find(text, { limit: 6 });
+      res = await this.app.dict.find(text, { limit: 6 });
     } catch (e) {
+      if (seq !== this.seq) return;
       log.error('dict', errorText(e));
       this.host.innerHTML = emptyState('warn', `The dictionary couldn’t be read. ${esc(e?.message || '')}`);
       return;
     }
+    if (seq !== this.seq) return;
+    this.res = res;
     this.sel = 0;
     await this.loadEntry();
+    if (seq !== this.seq) return;
     this.render();
   }
 

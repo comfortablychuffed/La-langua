@@ -12,6 +12,7 @@ const state = {
   journal: [],
   queue: [],
   listen: { playing: false, index: 0, items: [] },
+  capture: { bubble: true, volume: false, volumeKey: 'up' },
 };
 
 async function loadSql() {
@@ -180,6 +181,8 @@ export const platform = {
   async launchInfo() {
     const p = params();
     const text = p.get('text');
+    // ?popup&screen=techo&context=...: as if circled on the screen
+    if (p.has('screen')) return { popup: true, capture: { kind: 'screen', text: p.get('screen'), context: p.get('context') || '' } };
     return { popup: p.has('popup'), capture: text ? { kind: 'text', text } : p.has('image') ? { kind: 'image' } : null };
   },
   onCapture(fn) {
@@ -194,6 +197,18 @@ export const platform = {
   },
   async openApp(route = '') {
     location.href = `${location.pathname}#${route}`;
+  },
+
+  // Circle to look up is Android only; ?capture=on|off shows its settings page as on a phone
+  async captureStatus() {
+    const c = params().get('capture');
+    return { supported: !!c, on: c === 'on', running: c === 'on', ...state.capture };
+  },
+  async captureSet(opts) {
+    state.capture = { ...state.capture, ...opts };
+  },
+  async captureOpenSettings() {
+    console.info('[web] accessibility settings');
   },
 
   async background() {

@@ -5,4 +5,6 @@
     <string name="popup_label">La Langua</string>
     <string name="package_name">org.lalangua.app</string>
     <string name="custom_url_scheme">org.lalangua.app</string>
+    <string name="capture_label">La Langua: Circle to look up</string>
+    <string name="capture_description">Circle a word on the screen in any app to look it up in La Langua: tap the La Langua bubble (or hold the volume button you chose in La Langua\'s settings), then circle, underline or tap the word.\n\nIt takes a picture of the screen only then. The picture is read on your phone and let go; La Langua has no internet access, so nothing can be sent anywhere. It gets no other screen content and doesn\'t follow what you do in apps. With the volume option on, button presses pass through it so it can tell when you hold that button; it ignores the rest.</string>
 </resources>

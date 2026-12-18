@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Circle to look up needs Android 11 (screenshots by an accessibility service). -->
+    <bool name="capture_supported">false</bool>
+</resources>

@@ -79,6 +79,24 @@ public class LanguaPlugin extends Plugin {
         LanguaApp.log(getContext(), text);
     }
 
+    // ---- links -------------------------------------------------------------------------------------
+
+    /**
+     * The screens are the app's own pages (https://localhost). A link to anywhere else would hand
+     * the address to another app (the browser), so only the project's own page (About → source
+     * code) may open; anything else is stopped and noted in the log (without the address's path).
+     */
+    @Override
+    public Boolean shouldOverrideLoad(Uri url) {
+        String scheme = url.getScheme() == null ? "" : url.getScheme().toLowerCase(java.util.Locale.ROOT);
+        String host = url.getHost() == null ? "" : url.getHost().toLowerCase(java.util.Locale.ROOT);
+        if ("https".equals(scheme) && "localhost".equals(host)) return null;
+        String path = url.getPath() == null ? "" : url.getPath().toLowerCase(java.util.Locale.ROOT);
+        if ("https".equals(scheme) && "github.com".equals(host) && (path.equals("/comfortablychuffed/la-langua") || path.startsWith("/comfortablychuffed/la-langua/"))) return null;
+        log("Stopped a link to " + scheme + "://" + host);
+        return true;
+    }
+
     // ---- dictionary ------------------------------------------------------------------------------
 
     @PluginMethod
@@ -259,6 +277,11 @@ public class LanguaPlugin extends Plugin {
                 call.reject("The picture is gone");
                 return;
             }
+            // only pictures the app keeps itself (shared or circled ones), nothing else on the phone
+            if (!inPictures(f)) {
+                call.reject("Not one of the app's pictures");
+                return;
+            }
             readText(call, f);
             return;
         }
@@ -325,6 +348,15 @@ public class LanguaPlugin extends Plugin {
                 call.reject(message);
             }
         });
+    }
+
+    private boolean inPictures(File f) {
+        try {
+            String dir = new File(getContext().getCacheDir(), "pictures").getCanonicalPath() + File.separator;
+            return f.getCanonicalPath().startsWith(dir);
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Copies a picture or file someone shared or picked into the app's cache (it may be gone later). */
@@ -548,6 +580,54 @@ public class LanguaPlugin extends Plugin {
             .putExtra("route", call.getString("route", ""))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         getContext().startActivity(i);
+        call.resolve();
+    }
+
+    // ---- Circle to look up (CaptureService) -------------------------------------------------------------
+
+    @PluginMethod
+    public void captureStatus(PluginCall call) {
+        Context ctx = getContext();
+        android.content.SharedPreferences p = Capture.prefs(ctx);
+        JSObject o = new JSObject();
+        o.put("supported", Capture.supported());
+        o.put("on", Capture.isEnabled(ctx));
+        o.put("running", Capture.running != null);
+        o.put("bubble", p.getBoolean(Capture.K_BUBBLE, true));
+        o.put("volume", p.getBoolean(Capture.K_VOLUME, false));
+        o.put("volumeKey", p.getString(Capture.K_KEY, "up"));
+        o.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(o);
+    }
+
+    @PluginMethod
+    public void captureSet(PluginCall call) {
+        android.content.SharedPreferences.Editor e = Capture.prefs(getContext()).edit();
+        if (call.hasOption("bubble")) e.putBoolean(Capture.K_BUBBLE, Boolean.TRUE.equals(call.getBoolean("bubble", true)));
+        if (call.hasOption("volume")) e.putBoolean(Capture.K_VOLUME, Boolean.TRUE.equals(call.getBoolean("volume", false)));
+        if (call.hasOption("volumeKey")) e.putString(Capture.K_KEY, "down".equals(call.getString("volumeKey")) ? "down" : "up");
+        e.apply();
+        Capture.settingsChanged();
+        call.resolve();
+    }
+
+    /** Android's accessibility settings: the service's own page where Android allows it, else the list. */
+    @PluginMethod
+    public void captureOpenSettings(PluginCall call) {
+        Activity a = getActivity();
+        boolean opened = false;
+        if (Build.VERSION.SDK_INT >= 31 && a != null) {
+            try {
+                Intent i = new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                    .putExtra(Intent.EXTRA_COMPONENT_NAME, new android.content.ComponentName(getContext().getPackageName(), Capture.SERVICE).flattenToString());
+                a.startActivityForResult(i, 7301);
+                opened = true;
+            } catch (RuntimeException ignored) {
+                // no such page here: the list
+            }
+        }
+        if (!opened && !start(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))) appSettings();
+        log("Opened Android's accessibility settings for Circle to look up");
         call.resolve();
     }
 

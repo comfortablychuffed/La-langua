@@ -41,6 +41,8 @@ const PATHS = {
   battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
   open: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/>',
+  lasso: '<circle cx="11" cy="10.5" r="7" stroke-dasharray="3.2 2.6"/><circle cx="17.5" cy="18.5" r="1.8" fill="currentColor"/>',
+  shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
 };
 
 export function icon(name, cls = '') {

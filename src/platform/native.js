@@ -109,10 +109,12 @@ export const platform = {
 
   // ---- the look-up popup over other apps ----
   async launchInfo() {
-    return Langua.launchInfo();
+    const r = await Langua.launchInfo();
+    if (r && r.capture) r.capture = withImage(r.capture);
+    return r;
   },
   onCapture(fn) {
-    Langua.addListener('capture', fn);
+    Langua.addListener('capture', (c) => fn(withImage(c)));
   },
   onOpenWord(fn) {
     Langua.addListener('openWord', fn);
@@ -122,6 +124,17 @@ export const platform = {
   },
   async openApp(route = '') {
     await Langua.openApp({ route });
+  },
+
+  // ---- Circle to look up (the bubble / volume button, CaptureService) ----
+  async captureStatus() {
+    return Langua.captureStatus();
+  },
+  async captureSet(opts) {
+    await Langua.captureSet(opts);
+  },
+  async captureOpenSettings() {
+    await Langua.captureOpenSettings();
   },
 
   // ---- staying on: battery and notification settings ----
@@ -170,6 +183,12 @@ export const platform = {
     App.exitApp();
   },
 };
+
+/** A capture with a picture in the app's cache (shared, or what was circled): shown through Capacitor's server. */
+function withImage(c) {
+  if (c && c.imagePath && !c.image) return { ...c, image: Capacitor.convertFileSrc(c.imagePath) };
+  return c;
+}
 
 function b64(s) {
   const bin = atob(s || '');

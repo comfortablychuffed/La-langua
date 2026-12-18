@@ -95,14 +95,42 @@
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
 
-        <!-- Reading text in pictures: Google Play services downloads the text reader once. -->
+        <!-- Circle to look up (CaptureService.java), Android 11 and later: the bubble over other
+             apps and holding a volume button capture the screen once to circle a word on.
+             Only Android can connect to it (BIND_ACCESSIBILITY_SERVICE); what it may do is in
+             xml/capture_service.xml: take a screenshot when asked, see button presses while the
+             volume option is on, and nothing else (no screen content, no events). -->
+        <service
+            android:name=".CaptureService"
+            android:label="@string/capture_label"
+            android:enabled="@bool/capture_supported"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/capture_service" />
+        </service>
+
+        <!-- The screens never load anything from the web, so WebView's web-only extras are off:
+             usage reports to Google, and Safe Browsing look-ups of addresses. -->
         <meta-data
-            android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="false" />
     </application>
 
-    <!-- The app's screens load from inside the app; nothing is sent anywhere. -->
-    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- No internet. The app's screens load from inside the app, the dictionary and the text
+         reader are in the app, and nothing is sent anywhere. Libraries that ask for internet
+         access (Google's text reader does, for its usage reports) don't get it: this removes
+         their request too. CI checks the built app has no INTERNET permission. -->
+    <uses-permission
+        android:name="android.permission.INTERNET"
+        tools:node="remove" />
 
     <!-- Practice questions in notifications, and listening with the screen off. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

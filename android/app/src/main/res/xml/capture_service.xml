@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Circle to look up (CaptureService.java). What it may do, and no more:
+     canTakeScreenshot: a picture of the screen, taken only when the bubble is tapped or the
+       volume button held.
+     canRequestFilterKeyEvents: button presses pass through it, but only while the volume option
+       is on (the service turns this on and off itself); it acts on the chosen volume button only.
+     No accessibilityEventTypes and canRetrieveWindowContent="false": it gets no events and can't
+       read what's on the screen or follow what you do. -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/capture_description"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault"
+    android:canRetrieveWindowContent="false"
+    android:canRequestFilterKeyEvents="true"
+    android:canTakeScreenshot="true"
+    android:isAccessibilityTool="false"
+    android:notificationTimeout="100" />

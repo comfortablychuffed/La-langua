@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.0
+
+- **Circle to look up.** Circle a word in any app, even where you can't select text (Reddit,
+  Instagram, a paused show, Google Translate's own text). Tap the La Langua bubble that floats
+  over other apps, or hold a volume button: the screen freezes. Circle, underline or tap the
+  words; La Langua opens with them in a box you can fix (in case a letter was misread or the
+  circle caught too much), the card underneath, and one tap on **Add**. The sentence the word was
+  in is kept with it. The bubble and the volume button can each be switched on or off, and you
+  pick volume up or down (a quick press still changes the volume). Needs Android 11 or later,
+  and turning La Langua on in Android's accessibility settings (Settings → Circle to look up
+  shows how, including Android's "Restricted setting" step for apps installed from an APK).
+- **The popup shows what it's looking up in a box you can edit**, for selected text too.
+  Change it and it looks it up again.
+- **No internet permission.** The app can't send anything anywhere, and the build checks it.
+  The text reader (Google ML Kit) is now packed into the app instead of being downloaded by
+  Google Play services, so reading text works without Play services and without internet, and
+  ML Kit's usage reports can't leave the phone.
+- **Security**: links that would leave the app are stopped; the screens can't read files,
+  location or open windows by themselves; WebView's usage reports and Safe Browsing look-ups are
+  off; pictures and text other apps send to La Langua are checked (only another app's content
+  link for pictures, text cut to a sensible length); the app reads pictures only from its own
+  picture folder. About → Privacy says what stays where.
+
 ## 0.1.0
 
 The first version: an Android app for Spanish words you meet in the news, posts, memes and shows.

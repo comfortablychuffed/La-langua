@@ -214,6 +214,11 @@ details.more summary::-webkit-details-marker { display: none; }
 .popup-sheet .ptop .brand { flex: 1; font-weight: 700; color: var(--accent); }
 .popup-sheet .pbody { overflow-y: auto; padding: 4px 16px 12px; flex: 1; }
 .popup-sheet .pfoot { padding: 10px 16px calc(12px + var(--sa-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+/* what's being looked up, to fix before adding; a picture of what was circled above it */
+.pedit { margin: 4px 0 12px; }
+.pedit .pcrop { display: block; max-width: 100%; max-height: 92px; margin: 0 auto 10px; border-radius: 10px; border: 1px solid var(--line); object-fit: contain; }
+.pedit .input { font-size: 19px; font-weight: 650; }
+.pedit .pctx { margin: 8px 2px 0; line-height: 1.35; }
 @keyframes up { from { transform: translateY(40px); opacity: 0.3; } to { transform: none; opacity: 1; } }
 @keyframes fade { from { opacity: 0; } }
 
@@ -280,3 +285,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .empty { text-align: center; color: var(--muted); padding: 30px 16px; }
 .empty svg { width: 40px; height: 40px; color: var(--faint); margin-bottom: 8px; }
 .kbd-space { height: 40vh; }
+
+/* Circle to look up settings */
+ol.steps, ul.steps { padding-left: 20px; margin: 6px 0 10px; }
+.steps li { margin: 7px 0; line-height: 1.4; }
+.card h3 .i { vertical-align: -3px; margin-right: 2px; }
+select.inline:disabled { opacity: 0.45; }

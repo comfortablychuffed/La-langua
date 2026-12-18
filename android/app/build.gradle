@@ -22,6 +22,11 @@ android {
         versionCode appVersionCode
         versionName pkg.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // The text reader is native code: phones (64- and 32-bit ARM) and the 64-bit emulator
+        // CI tests on. 32-bit x86 (old emulators only) is left out to keep the APK smaller.
+        ndk {
+            abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64'
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
@@ -65,9 +70,10 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    // Reading text in pictures, on the phone, through Google Play services (the model is
-    // downloaded by Play services, not packed into the app)
-    implementation "com.google.android.gms:play-services-mlkit-text-recognition:19.0.1"
+    // Reading text in pictures and on the screen, on the phone. The reader and its model are
+    // packed into the app (not downloaded by Google Play services), so it works with the app's
+    // no-internet rule and without Play services; whatever it reads stays in the app.
+    implementation "com.google.mlkit:text-recognition:16.0.1"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
