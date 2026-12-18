@@ -8,9 +8,10 @@
 # The Spanish dictionary is built here from a pinned commit of github.com/doozan/spanish_data
 # (scripts/dict/data.json) and checked with real look-ups before it goes into the app.
 # The APK is signed with the project's key. The key is in android/keystore/release.p12.enc,
-# encrypted; the repository secret LL_KEYSTORE_PASSWORD unlocks it. Without that secret the
-# build stops, so an APK signed with any other key is never made (Android would refuse to
-# install it over the app, and the words on the phone would be lost to a reinstall).
+# encrypted; the repository secret LL_KEYSTORE_PASSWORD unlocks it. Without that secret the app
+# is still compiled (so code problems show up), but no APK is kept and the run fails: an APK
+# signed with any other key is never published (Android would refuse to install it over the
+# app, and the words on the phone would be lost to a reinstall).
 
 name: Android app
 
@@ -72,15 +73,18 @@ jobs:
         run: npm run android:sync
 
       - name: Unlock the signing key
+        id: key
         env:
           LL_KEYSTORE_PASSWORD: ${{ secrets.LL_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$LL_KEYSTORE_PASSWORD" ]; then
-            echo "::error::Add the repository secret LL_KEYSTORE_PASSWORD (Settings, Secrets and variables, Actions)."
-            exit 1
+            echo "::warning::No repository secret LL_KEYSTORE_PASSWORD: the app is compiled to check the code, but no APK is kept."
+            echo "keystore=" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
             -in android/keystore/release.p12.enc -out "$RUNNER_TEMP/release.p12" -pass env:LL_KEYSTORE_PASSWORD
+          echo "keystore=$RUNNER_TEMP/release.p12" >> "$GITHUB_OUTPUT"
 
       # Compiler errors are also written as annotations, so they show on the run's summary page
       # without opening the log. When Maven Central or Google's Maven turns the runner away
@@ -88,7 +92,7 @@ jobs:
       - name: Build the APK
         working-directory: android
         env:
-          LL_KEYSTORE: ${{ runner.temp }}/release.p12
+          LL_KEYSTORE: ${{ steps.key.outputs.keystore }}
           LL_KEYSTORE_PASSWORD: ${{ secrets.LL_KEYSTORE_PASSWORD }}
         run: |
           set +e
@@ -106,6 +110,12 @@ jobs:
               | grep -v "^\s*at " | head -40 | while IFS= read -r line; do echo "::error::$line"; done
           fi
           exit "$status"
+
+      - name: Stop without the signing key
+        if: steps.key.outputs.keystore == ''
+        run: |
+          echo "::error::The app compiled, but no APK is kept without the project's signing key. Add the repository secret LL_KEYSTORE_PASSWORD (Settings, Secrets and variables, Actions), then run this again."
+          exit 1
 
       - name: Check the APK's signature
         run: |
