@@ -124,6 +124,8 @@ public class CaptureService extends AccessibilityService implements Capture.Runn
         ContextCompat.registerReceiver(this, screenEvents, f, ContextCompat.RECEIVER_NOT_EXPORTED);
         Capture.running = this;
         LanguaApp.log(this, "Circle to look up: on");
+        // pictures of what was circled left from before (the app was stopped meanwhile)
+        io.execute(() -> deleteCrops(0));
         apply();
     }
 
@@ -578,13 +580,29 @@ public class CaptureService extends AccessibilityService implements Capture.Runn
         return r;
     }
 
-    /** Keeps a small picture of what was circled for the popup; older ones are deleted. Background thread. */
+    /** How long the picture of what was circled is kept (the popup shows it). */
+    private static final long CROP_KEEP_MS = 10 * 60_000L;
+
+    /** Deletes pictures of what was circled that are older than ms. Background thread. */
+    private void deleteCrops(long ms) {
+        File[] old = new File(getCacheDir(), "pictures").listFiles((d, name) -> name.startsWith("capture-"));
+        long now = System.currentTimeMillis();
+        if (old != null) for (File o : old) if (now - o.lastModified() >= ms && o.exists() && !o.delete()) LanguaApp.log(this, "Couldn't delete an old capture");
+    }
+
+    /** Keeps a small picture of what was circled for the popup, deleted after CROP_KEEP_MS. Background thread. */
     private String saveCrop(Bitmap pic, Rect area) {
         File dir = new File(getCacheDir(), "pictures");
         if (!dir.isDirectory() && !dir.mkdirs()) return "";
-        File[] old = dir.listFiles((d, name) -> name.startsWith("capture-"));
+        deleteCrops(CROP_KEEP_MS);
         long now = System.currentTimeMillis();
-        if (old != null) for (File o : old) if (now - o.lastModified() > 10 * 60_000L && !o.delete()) LanguaApp.log(this, "Couldn't delete an old capture");
+        main.postDelayed(() -> {
+            try {
+                io.execute(() -> deleteCrops(CROP_KEEP_MS));
+            } catch (RuntimeException ignored) {
+                // shut down: the next start deletes them
+            }
+        }, CROP_KEEP_MS + 1000);
         try {
             Bitmap crop = Bitmap.createBitmap(pic, area.left, area.top, area.width(), area.height());
             float s = Math.min(1f, 1080f / Math.max(1, area.width()));

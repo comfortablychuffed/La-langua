@@ -175,7 +175,11 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' &
   shot 11-capture-settings
   adb shell input keyevent KEYCODE_HOME
   sleep 2
-  adb shell input keyevent --duration 1200 KEYCODE_VOLUME_UP
+  # a real button press, through the emulator's hardware (keys typed with "adb shell input"
+  # skip Android's accessibility filter, so they wouldn't reach the service)
+  adb emu event send EV_KEY:KEY_VOLUMEUP:1 EV_SYN:0:0
+  sleep 1.2
+  adb emu event send EV_KEY:KEY_VOLUMEUP:0 EV_SYN:0:0
   sleep 4
   shot 12-volume-frozen
   if applog | tail -12 | grep -q 'started (volume button)'; then
@@ -188,7 +192,8 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' &
   if applog | tail -6 | grep -q 'cancelled'; then note "Back closed the frozen screen"; else warn "Back didn't close the frozen screen"; fi
   # a quick press still changes the volume
   before=$(adb shell cmd media_session volume --stream 3 --get 2> /dev/null | grep -o 'volume is [0-9]*')
-  adb shell input keyevent KEYCODE_VOLUME_UP
+  adb emu event send EV_KEY:KEY_VOLUMEUP:1 EV_SYN:0:0
+  adb emu event send EV_KEY:KEY_VOLUMEUP:0 EV_SYN:0:0
   sleep 2
   after=$(adb shell cmd media_session volume --stream 3 --get 2> /dev/null | grep -o 'volume is [0-9]*')
   note "Quick volume-up press: media $before -> $after"
