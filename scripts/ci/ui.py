@@ -4,6 +4,7 @@
 # touches of a finger drawing a circle.
 #   python3 ui.py find ui.xml REGEX       -> "left top right bottom text" of the first match
 #   python3 ui.py edit ui.xml             -> the text in the first text box
+#   python3 ui.py editbox ui.xml          -> "left top right bottom" of the first text box
 #   python3 ui.py texts ui.xml            -> every text on the screen, one per line
 #   python3 ui.py circle CX CY RX RY N    -> adb shell commands drawing the circle
 
@@ -41,6 +42,12 @@ def main(argv):
         for text, _desc, cls, *_ in nodes(argv[2]):
             if cls == 'android.widget.EditText':
                 print(text)
+                return 0
+        return 1
+    if cmd == 'editbox':
+        for _text, _desc, cls, l, t, r, b in nodes(argv[2]):
+            if cls == 'android.widget.EditText' and r > l and b > t:
+                print(l, t, r, b)
                 return 0
         return 1
     if cmd == 'texts':

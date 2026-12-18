@@ -42,10 +42,6 @@ echo "::group::Setting up the emulator"
 adb root > /dev/null 2>&1
 sleep 3
 adb wait-for-device
-# Spanish system language (the emulator's Custom Locale app), so Settings shows Spanish words
-adb shell am broadcast -a com.android.intent.action.SET_LOCALE --es com.android.intent.extra.LOCALE es_ES com.android.customlocale2
-sleep 4
-adb shell getprop persist.sys.locale
 adb install -r -g "$APK" || { warn "The APK didn't install"; exit 0; }
 echo "::endgroup::"
 
@@ -125,17 +121,48 @@ echo "::group::Circle to look up: the app's log"
 applog | grep -iE 'circle|popup' | tail -30
 echo "::endgroup::"
 
+# ---- 3b. a tap on a Spanish word with an accent (an example sentence in the app) -------------
+adb shell am start -W -n $PKG/.MainActivity
+sleep 3
+if tap_text '^Look up$' && sleep 2 && dump && box=$(python3 "$HERE/ui.py" editbox "$OUT/ui.xml"); then
+  read -r l t r b <<< "$box"
+  adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
+  sleep 1
+  adb shell input text pague
+  adb shell input keyevent KEYCODE_ENTER
+  sleep 6
+  dump
+  shot 8-lookup-page
+  word=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" '^pag(ará|ó|aré|aron|ue|amos)$')
+  if [ -n "$word" ]; then
+    read -r l t r b w <<< "$word"
+    adb shell input tap "${bubble%,*}" "${bubble#*,}"
+    sleep 3
+    adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
+    sleep 12
+    shot 9-popup-tapped
+    dump
+    note "Tapped '$w' on the frozen screen: the popup's box says '$(python3 "$HERE/ui.py" edit "$OUT/ui.xml")'"
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+  else
+    warn "No example word to tap on the look-up page: $(texts | cut -c1-300)"
+  fi
+else
+  warn "Couldn't open the Look up tab: $(texts | cut -c1-200)"
+fi
+
 # ---- 4. the volume button: turn the option on in the app, hold the button --------------------
 adb shell am start -W -n $PKG/.MainActivity
 sleep 4
-if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up$' && sleep 3 && tap_text '^Hold a volume button$'; then
+if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' && sleep 3 && tap_text '^Hold a volume button'; then
   sleep 2
-  shot 8-capture-settings
+  shot 10-capture-settings
   adb shell input keyevent KEYCODE_HOME
   sleep 2
   adb shell input keyevent --duration 1200 KEYCODE_VOLUME_UP
   sleep 4
-  shot 9-volume-frozen
+  shot 11-volume-frozen
   if applog | tail -12 | grep -q 'started (volume button)'; then
     note "Holding volume up started a capture"
   else
@@ -150,7 +177,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up$' 
   sleep 2
   after=$(adb shell cmd media_session volume --stream 3 --get 2> /dev/null | grep -o 'volume is [0-9]*')
   note "Quick volume-up press: media $before -> $after"
-  shot 10-after-quick-press
+  shot 12-after-quick-press
 else
   warn "Couldn't reach the Circle to look up settings in the app: $(texts | cut -c1-300)"
 fi
