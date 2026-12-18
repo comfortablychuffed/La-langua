@@ -173,14 +173,27 @@ jobs:
           name: la-langua-${{ steps.files.outputs.version }}
           path: out/*
 
+      # The release page: this version's part of CHANGELOG.md, how to install, and the APK's
+      # SHA-256. Also when the release was made first (on GitHub's Releases page, with a new tag).
+      - name: Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="${{ steps.files.outputs.version }}"
+          awk -v v="## $VERSION" '$0 == v { f = 1; next } /^## / { f = 0 } f' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          {
+            echo
+            echo "**Install:** open this page on your Android phone, download \`la-langua-$VERSION.apk\` below, and open it. The first time, Android asks to allow installs from your browser or Files app. Installing over an earlier version keeps your words and progress."
+            echo
+            echo "SHA-256 of the APK: \`$(head -1 out/SHA256SUMS.txt | cut -d' ' -f1)\`"
+          } >> "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: out/*
-          body: |
-            Install: open this page on your Android phone, download the .apk, and open it. Android asks to allow installs from your browser or files app the first time.
-            See CHANGELOG.md for what changed.
+          body_path: ${{ runner.temp }}/notes.md
 
   # The app on an Android emulator (Android 14, Pixel 6 size): see scripts/ci/smoke.sh.
   emulator:

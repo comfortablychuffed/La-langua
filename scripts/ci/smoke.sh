@@ -121,7 +121,7 @@ echo "::group::Circle to look up: the app's log"
 applog | grep -iE 'circle|popup' | tail -30
 echo "::endgroup::"
 
-# ---- 3b. a tap on a Spanish word with an accent (an example sentence in the app) -------------
+# ---- 3b. Spanish with accents: circle an example sentence on a look-up page, tap a word ----------
 adb shell am start -W -n $PKG/.MainActivity
 sleep 3
 if tap_text '^Look up$' && sleep 2 && dump && box=$(python3 "$HERE/ui.py" editbox "$OUT/ui.xml"); then
@@ -133,20 +133,34 @@ if tap_text '^Look up$' && sleep 2 && dump && box=$(python3 "$HERE/ui.py" editbo
   sleep 6
   dump
   shot 8-lookup-page
-  word=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" '^pag(ará|ó|aré|aron|ue|amos)$')
-  if [ -n "$word" ]; then
-    read -r l t r b w <<< "$word"
+  sentence=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" '^Cada uno pag')
+  chip=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" '^pagué( noun)?$')
+  if [ -n "$sentence" ]; then
+    read -r l t r b w <<< "$sentence"
     adb shell input tap "${bubble%,*}" "${bubble#*,}"
     sleep 3
-    adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
+    cmds=$(python3 "$HERE/ui.py" circle $(((l + r) / 2)) $(((t + b) / 2)) $(((r - l) / 2 + 30)) $(((b - t) / 2 + 10)) 24)
+    adb shell "$cmds"
     sleep 12
-    shot 9-popup-tapped
+    shot 9-popup-sentence
     dump
-    note "Tapped '$w' on the frozen screen: the popup's box says '$(python3 "$HERE/ui.py" edit "$OUT/ui.xml")'"
+    note "Circled '${w//_/ }': the popup's box says '$(python3 "$HERE/ui.py" edit "$OUT/ui.xml")'"
     adb shell input keyevent KEYCODE_BACK
     sleep 2
   else
-    warn "No example word to tap on the look-up page: $(texts | cut -c1-300)"
+    warn "No example sentence on the look-up page: $(texts | cut -c1-300)"
+  fi
+  if [ -n "$chip" ]; then
+    read -r l t r b w <<< "$chip"
+    adb shell input tap "${bubble%,*}" "${bubble#*,}"
+    sleep 3
+    adb shell input tap $(((l * 3 + r) / 4)) $(((t + b) / 2))
+    sleep 10
+    shot 10-popup-tapped
+    dump
+    note "Tapped '${w//_/ }': the popup's box says '$(python3 "$HERE/ui.py" edit "$OUT/ui.xml")'"
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
   fi
 else
   warn "Couldn't open the Look up tab: $(texts | cut -c1-200)"
@@ -155,14 +169,15 @@ fi
 # ---- 4. the volume button: turn the option on in the app, hold the button --------------------
 adb shell am start -W -n $PKG/.MainActivity
 sleep 4
+tap_text '^Back$' && sleep 2  # the look-up page from 3b
 if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' && sleep 3 && tap_text '^Hold a volume button'; then
   sleep 2
-  shot 10-capture-settings
+  shot 11-capture-settings
   adb shell input keyevent KEYCODE_HOME
   sleep 2
   adb shell input keyevent --duration 1200 KEYCODE_VOLUME_UP
   sleep 4
-  shot 11-volume-frozen
+  shot 12-volume-frozen
   if applog | tail -12 | grep -q 'started (volume button)'; then
     note "Holding volume up started a capture"
   else
@@ -177,7 +192,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' &
   sleep 2
   after=$(adb shell cmd media_session volume --stream 3 --get 2> /dev/null | grep -o 'volume is [0-9]*')
   note "Quick volume-up press: media $before -> $after"
-  shot 12-after-quick-press
+  shot 13-after-quick-press
 else
   warn "Couldn't reach the Circle to look up settings in the app: $(texts | cut -c1-300)"
 fi

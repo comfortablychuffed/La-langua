@@ -32,7 +32,9 @@ def main(argv):
     cmd = argv[1] if len(argv) > 1 else ''
     if cmd == 'find':
         rx = re.compile(argv[3])
-        for text, desc, _cls, l, t, r, b in nodes(argv[2]):
+        for text, desc, cls, l, t, r, b in nodes(argv[2]):
+            if cls == 'android.widget.EditText':
+                continue  # text boxes: see "edit" (a box can sit under a page that covers it)
             for s in (text.strip(), desc.strip()):
                 if s and rx.search(s) and r > l and b > t:
                     print(l, t, r, b, s.replace(' ', '_'))
