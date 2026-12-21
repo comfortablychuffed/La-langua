@@ -293,7 +293,11 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   sleep 5
   tap_text '^Back$' && sleep 2
   if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Your replies' && sleep 3; then
-    dump
+    for _ in 1 2 3; do
+      dump
+      texts | grep -qi 'ya la pague ayer' && break
+      sleep 2
+    done
     shot 18-your-replies
     if texts | grep -qi 'ya la pague ayer'; then note "Your replies shows the reply"; else warn "Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"; fi
   else
