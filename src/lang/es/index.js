@@ -15,6 +15,8 @@ export const nativeName = 'Español';
 export const voices = ['es-MX', 'es-US', 'es-419', 'es-CO', 'es-AR', 'es-ES', 'es'];
 
 export { fold, cleanWord, isWord, words, conjugate, formList };
+export { FUNCTION_GLOSS, PHRASE_GLOSS, CLITIC_GLOSS, SUBJECT_PRONOUNS, DETERMINERS, BEFORE_INFINITIVE, englishSlot, pickReading } from './gloss.js';
+export { SENDERS, MESSAGE_TEMPLATES, fillTemplate } from './messages.js';
 
 export const TENSE = {
   pres: { en: 'present', es: 'presente' },
@@ -262,13 +264,47 @@ export function genderLabel(g) {
   return '';
 }
 
-/** Article to show before a noun: el/la/los/las. */
-export function article(g) {
+/**
+ * Article to show before a noun: el/la/los/las. Feminine words that start with a stressed a take
+ * el in the singular: el agua, el hambre, el águila (but la amiga).
+ */
+export function article(g, word = '') {
   if (g === 'm') return 'el';
-  if (g === 'f') return 'la';
+  if (g === 'f') return stressedA(word) ? 'el' : 'la';
   if (g === 'm-p') return 'los';
   if (g === 'f-p') return 'las';
   return '';
+}
+
+/** Ways to say "the" and "a" with a noun, for checking a typed answer: {the: [...], a: [...]}. */
+export function articlesFor(g, word = '') {
+  const fem = stressedA(word) ? { the: ['el'], a: ['un', 'una'] } : { the: ['la'], a: ['una'] };
+  if (g === 'm') return { the: ['el'], a: ['un'] };
+  if (g === 'f') return fem;
+  if (g === 'mf' || g === 'mfbysense' || g === 'mfequiv') return { the: [...new Set(['el', ...fem.the])], a: [...new Set(['un', ...fem.a])] };
+  if (g === 'm-p') return { the: ['los'], a: ['unos'] };
+  if (g === 'f-p') return { the: ['las'], a: ['unas'] };
+  return null;
+}
+export const ARTICLES = ['el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas'];
+
+function stressedA(word) {
+  const w = String(word || '').toLowerCase().trim();
+  if (!w || /\s/.test(w)) return false;
+  const at = w.startsWith('ha') || w.startsWith('há') ? 1 : w.startsWith('a') || w.startsWith('á') ? 0 : -1;
+  return at >= 0 && stressLetter(w) === at;
+}
+
+/**
+ * Where a meaning is used, from the dictionary's notes ("Mexico", "Spain"): the app prefers
+ * Mexican and Latin American Spanish, so those rank a little higher in English-to-Spanish
+ * results and other regions' words a little lower.
+ */
+export function regionScore(q) {
+  const t = String(q || '');
+  if (/\b(Mexico|Latin America|Latam|Americas|United States|US)\b/.test(t)) return 4;
+  if (/\b(Spain|Argentina|Chile|Peru|Colombia|Venezuela|Cuba|Puerto Rico|Philippines|Uruguay|Bolivia|Ecuador|Paraguay|Dominican Republic|Central America|Caribbean|Andes|Rioplatense|Guatemala|Honduras|Nicaragua|El Salvador|Costa Rica|Panama|Equatorial Guinea|Canary Islands)\b/.test(t)) return -8;
+  return 0;
 }
 
 /** Words in a sentence that are this word's form (for highlighting): exact text matches. */

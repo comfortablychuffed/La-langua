@@ -7,6 +7,8 @@ import { SCHEMA, INDEXES } from '../scripts/dict/schema.mjs';
 import { Dictionary, shortMeaning, parseSenses, band } from '../src/core/dict.js';
 import * as es from '../src/lang/es/index.js';
 import { stripClitics, verbCandidates } from '../src/lang/es/lemmatize.js';
+import { englishRows } from '../src/core/english-index.js';
+import { literalGloss } from '../src/core/gloss.js';
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
@@ -38,6 +40,8 @@ function fixture() {
   db.prepare('INSERT INTO freq VALUES (?,?,?)').run('hinchas', 11, 940);
   db.prepare('INSERT INTO sentence VALUES (?,?,?,?)').run(1, 'Pagué la cuenta.', 'I paid the bill.', 123);
   db.prepare('INSERT INTO example VALUES (?,?,?,?)').run(8, 1, 'Pagué', 0);
+  const E = db.prepare('INSERT OR IGNORE INTO en VALUES (?,?,?,?)');
+  for (const [id, , pos, , , senses] of rows) for (const [term, s, k] of englishRows({ pos, senses })) E.run(term, id, s, k);
   const all = async (sql, args) => db.prepare(sql).all(...args);
   return new Dictionary(es, { all });
 }
@@ -131,4 +135,30 @@ test('a reflexive use kept under the plain verb: acostarse from acostar', async 
   // a verb without reflexive meanings stays as it is
   const pl = d.reflexiveView(await d.entry(8));
   assert.equal(pl.word, 'pagar');
+});
+
+test('English to Spanish: the whole meaning first, verbs for "to ..."', async () => {
+  const d = fixture();
+  assert.deepEqual((await d.reverse('sky')).map((r) => r.lemma.word), ['cielo']);
+  assert.equal((await d.reverse('to pay'))[0].lemma.word, 'pagar');
+  assert.equal((await d.reverse('payment'))[0].lemma.word, 'pago');
+  assert.equal((await d.reverse('fan'))[0].lemma.word, 'hincha');
+  const worth = await d.reverse('worthwhile');
+  assert.equal(worth[0].lemma.word, 'pagar');
+  assert.equal(worth[0].gloss, 'to be worthwhile');
+  assert.deepEqual(await d.reverse('   '), []);
+});
+
+test('word for word: forms bent to English, little words read by their neighbors', async () => {
+  const d = fixture();
+  assert.equal((await literalGloss(d, es, 'Pagué el pago.')).line, 'I paid the payment.');
+  assert.equal((await literalGloss(d, es, 'Lo que dijeron')).line, 'what said');
+  const r = await literalGloss(d, es, 'Pagué a 5 hinchas');
+  assert.equal(r.line, 'I paid to 5 fans');
+  assert.deepEqual(
+    r.tokens.map((t) => t.gloss),
+    ['I paid', 'to', '5', 'fans'],
+  );
+  // your own meaning of a word you keep comes first
+  assert.equal((await literalGloss(d, es, 'el cielo', { own: (id) => (id === 9 ? 'heaven' : '') })).line, 'the heaven');
 });

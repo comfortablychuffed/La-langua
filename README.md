@@ -42,13 +42,17 @@ fingerprint (Android's package installer, or `apksigner verify --print-certs`):
 ## Looking words up
 
 - **From another app**: select the word, then **La Langua** in the menu that appears (on some
-  phones it's under ⋮). Select a whole sentence to get its words as buttons to tap, or
-  **Look up all of it** for a phrase. **Share** text to La Langua works too.
+  phones it's under ⋮). Select a whole sentence to get its words as buttons to tap, each with
+  its literal reading under it ("Tengo 5 años": *I have 5 years*), or **Look up all of it** for
+  a phrase. **Share** text to La Langua works too.
 - **Anywhere, by circling it**: see **Circle to look up**, below.
 - **From a screenshot or a photo**: share a screenshot to La Langua, or use the camera button in
   the popup or on the **Look up** tab. The text is found on the phone (Google ML Kit, packed into
   the app) and each word is outlined to tap.
-- **In the app**: the **Look up** tab. Type (suggestions as you type) or paste.
+- **In the app**: the **Look up** tab. Type (suggestions as you type) or paste. Type an
+  **English** word ("ceiling", "to cook") to find the Spanish words for it, best first.
+- **A word you already have**, looked up again from outside the app, counts as a miss for it
+  (once a day, with Undo): it comes back sooner.
 
 The popup shows what it's looking up in a box at the top: fix it there if the selection or the
 circle caught too much or too little, and it looks it up again.
@@ -106,8 +110,14 @@ and key forms.
 ## Practicing
 
 - **Practice** (Home): due words, then new ones, a few a day. Got it or Missed decides when
-  each comes back (spaced repetition). Three kinds of card for each word: what it means, how to
-  say it (English → Spanish), and by ear (hear it, know it).
+  each comes back (spaced repetition, timed by FSRS for the retention you pick). Four kinds of
+  card for each word: what it means, how to say it (English → Spanish, typed if you like: a
+  missing accent still counts, nouns need el or la), by ear (hear it, know it) and dictation
+  (hear it, type it). Typing another of your words marks the two as a mix-up, practiced side
+  by side. A word that keeps slipping asks for a reminder of your own. A new word waits while
+  a look-alike (same family, a shared meaning) is still being learned.
+- **Coverage** (Home): how many of the 1,000, 3,000 and 5,000 most used words you know, and the
+  most used ones you don't have yet.
 - **Conjugate**: drills on the tenses and persons you pick, typed or flipped; yo and tú only,
   or all of them (vos and vosotros too, to recognize). Weak spots come back more.
 - **Listen**: a list read aloud (Spanish, a pause, the English, the example) with the screen
@@ -115,8 +125,14 @@ and key forms.
 - **Notification practice**: every 30 minutes to 6 hours, between the hours and on the days you
   choose, from all words or one list; with sound or silent; pause for an hour, until tomorrow,
   or turn it off. **Reveal** shows the word, a sentence and its conjugation; **✓ Got it** or
-  **✗ Missed** counts like a practice card. Tapping the notification opens the word's page in
-  the app.
+  **✗ Missed** counts like a practice card. "How do you say…?" questions can be answered by
+  typing right in the notification. **Text-style** messages use one of your words like a text
+  from someone ("¿Ya pagaste la cuenta?"): reply in Spanish in the notification; replies are
+  kept in Settings → Your replies to export as a CSV. **Prompt packs** (a CSV of word, style,
+  message, for example written by Claude from a list you export) make them sound like a real
+  conversation. Tapping the notification opens the word's page in the app.
+- **Home-screen widget**: a card to flip and mark without opening the app (Settings → Home-screen
+  widget says how to add it).
 
 ## When something goes wrong
 
@@ -148,8 +164,10 @@ emulator, trying the popup and Circle to look up (`scripts/ci/smoke.sh`).
 
 ### How it's laid out
 
-- `src/core/`: the dictionary look-ups, words and lists, spaced repetition, notification
-  questions, drills, import and backup. Language-neutral.
+- `src/core/`: the dictionary look-ups (and English to Spanish), words and lists, spaced
+  repetition (FSRS), typed answers and dictation, the word-for-word reading, look-alikes,
+  coverage, notification questions and text-style messages, drills, import and backup.
+  Language-neutral.
 - `src/lang/es/`: everything Spanish: the conjugation engine (Wiktionary's `{{es-conj}}`
   rules, 8,710 of 8,828 verbs exactly as Wiktionary has them), finding the base word of a form
   (pronouns attached too: dámelo, quédate), reflexive verbs, plurals and feminines.
@@ -157,7 +175,8 @@ emulator, trying the popup and Circle to look up (`scripts/ci/smoke.sh`).
 - `android/app/src/main/java/org/lalangua/app/`: the Android side: the dictionary file, the
   voice, notification questions and their alarm, listening, text in pictures, the popup over
   other apps, Circle to look up (`CaptureService`, `CaptureView`, `Bubble`, and `Lasso`, which
-  decides which words a stroke picks), the log.
+  decides which words a stroke picks), typed answers and replies in notifications (`Answer`,
+  `TextLog`), the home-screen widget (`Widget`), the log.
 - `scripts/dict/`: builds the dictionary from spanish_data.
 
 Another language is a new `src/lang/<code>/` with the same exports as `src/lang/es/index.js`,

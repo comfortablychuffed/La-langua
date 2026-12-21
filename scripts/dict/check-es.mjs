@@ -75,7 +75,37 @@ const PHRASES = [
   ['te marco más tarde', null],
 ];
 
+// English to Spanish: [English, a Spanish word that must be among the first n]
+const ENGLISH = [
+  ['ceiling', 'techo', 1],
+  ['sky', 'cielo', 1],
+  ['to cook', 'cocinar', 1],
+  ['pay', 'pagar', 2],
+  ['to see', 'ver', 1],
+  ['suppose', 'suponer', 1],
+  ['run', 'correr', 2],
+  ['house', 'casa', 1],
+  ['dog', 'perro', 1],
+  ['to wait', 'esperar', 3],
+  ['to remember', 'recordar', 2],
+  ['tired', 'cansado', 2],
+  ['already', 'ya', 1],
+  ['still', 'todavía', 3],
+  ['sidewalk', 'banqueta', 3],
+  ['to look at', 'mirar', 1],
+  ['kitchen', 'cocina', 1],
+  ['to make', 'hacer', 1],
+];
+
 let bad = 0;
+for (const [text, want, n] of ENGLISH) {
+  const r = (await dict.reverse(text, { limit: 8 })) || [];
+  const words = r.map((x) => x.lemma.word);
+  if (!words.slice(0, n).includes(want)) {
+    bad++;
+    console.log(`WRONG ${text}: ${words.slice(0, 5).join(', ') || '(nothing)'} (wanted ${want} in the first ${n})`);
+  } else console.log(`ok    ${text} -> ${words.slice(0, 3).join(', ')}`);
+}
 for (const [text, want, slot] of LOOKUPS) {
   const r = await dict.lookup(text);
   const first = r.results[0];
@@ -116,7 +146,7 @@ if (noExample > 30) {
   console.log('WRONG too many common words without examples');
 }
 const info = await dict.info();
-console.log(`dictionary: ${info.words} words, ${info.forms} forms, ${info.sentences} sentences, built ${info.built} from ${info.sourceCommit?.slice(0, 10)}`);
+console.log(`dictionary: ${info.words} words, ${info.forms} forms, ${info.sentences} sentences, ${info.english || 0} English index rows, built ${info.built} from ${info.sourceCommit?.slice(0, 10)}`);
 if (bad) {
   console.log(`${bad} wrong`);
   process.exit(1);

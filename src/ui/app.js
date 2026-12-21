@@ -175,11 +175,23 @@ export class App {
     });
   }
 
-  toast(text, ms = 2200) {
+  /** A short message at the bottom. opts.action: a button on it (Undo) running opts.onAction. */
+  toast(text, ms = 2200, { action = '', onAction = null } = {}) {
     document.querySelectorAll('.toast').forEach((t) => t.remove());
     const t = document.createElement('div');
-    t.className = 'toast';
-    t.textContent = text;
+    t.className = `toast${action ? ' with-action' : ''}`;
+    const span = document.createElement('span');
+    span.textContent = text;
+    t.appendChild(span);
+    if (action) {
+      const b = document.createElement('button');
+      b.textContent = action;
+      b.addEventListener('click', () => {
+        t.remove();
+        onAction?.();
+      });
+      t.appendChild(b);
+    }
     document.body.appendChild(t);
     setTimeout(() => t.remove(), ms);
   }

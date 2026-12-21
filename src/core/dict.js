@@ -5,6 +5,8 @@
 // and in a browser or a test is sql.js / node:sqlite. The language module decides how a form
 // leads to its base word; this file runs the queries and puts the answer together.
 
+import { englishQuery, rankEnglish } from './english-index.js';
+
 const COLS = 'l.id, l.word, l.norm, l.pos, l.rank, l.g, l.senses, l.conj, l.fam';
 
 /** How common a word is, from its frequency rank: 1 very common ... 4 rare. */
@@ -292,6 +294,78 @@ export class Dictionary {
       [],
     );
     return rows.map(lemmaOf);
+  }
+
+  /**
+   * English to Spanish: "ceiling" -> techo, cielo raso... Returns [{lemma, sense, gloss, q}] best
+   * first (each Spanish word once), or null when the dictionary file has no English index.
+   * Ranked by how well the English matches (a whole meaning beats a word inside one), which
+   * meaning it is (the first ones are the main ones), how common the Spanish word is, and where
+   * it's used (the language's preferred region first).
+   */
+  async reverse(text, { limit = 8 } = {}) {
+    const query = englishQuery(text);
+    if (!query.term) return [];
+    const sql = `SELECT e.s, e.k, ${COLS} FROM en e JOIN lemma l ON l.id = e.lemma WHERE e.term = ? ORDER BY e.k, l.rank IS NULL, l.rank LIMIT 400`;
+    let rows;
+    try {
+      rows = await this.db.all(sql, [query.term]);
+      // a phrase not found as such ("pay a visit"): its main word, where the meaning has the phrase
+      if (rows.length < limit && query.words.length > 1) {
+        const more = await this.db.all(sql, [query.words[0]]);
+        rows = rows.concat(more.filter((r) => parseSenses(r.senses)[r.s]?.gloss.toLowerCase().includes(query.term)));
+      }
+    } catch {
+      return null; // an older dictionary file, without the index
+    }
+    const regionScore = this.lang.regionScore || (() => 0);
+    const best = new Map();
+    for (const row of rows) {
+      const lemma = lemmaOf(row);
+      const score = rankEnglish({ k: row.k, s: row.s, pos: row.pos, rank: row.rank, senses: lemma.senses }, query, regionScore);
+      const cur = best.get(row.id);
+      if (!cur || score > cur.score) best.set(row.id, { lemma, sense: row.s, gloss: cleanGloss(lemma.senses[row.s]?.gloss || ''), q: lemma.senses[row.s]?.q || '', score });
+    }
+    return [...best.values()].sort((a, b) => b.score - a.score || (a.lemma.rank || 1e9) - (b.lemma.rank || 1e9)).slice(0, limit);
+  }
+
+  /** Word families by id: Map(id -> [ids of the words it comes from, made from it, related]). */
+  async families(ids) {
+    const out = new Map();
+    const list = [...new Set(ids)].filter((x) => Number.isFinite(x));
+    for (let i = 0; i < list.length; i += 400) {
+      const part = list.slice(i, i + 400);
+      const rows = await this.db.all(`SELECT id, fam FROM lemma WHERE id IN (${part.map(() => '?').join(',')})`, part);
+      for (const r of rows) {
+        let fam = null;
+        try {
+          fam = JSON.parse(r.fam || 'null');
+        } catch {
+          fam = null;
+        }
+        out.set(r.id, fam ? [...new Set([...(fam.b || []), ...(fam.d || []), ...(fam.s || [])])] : []);
+      }
+      for (const id of part) if (!out.has(id)) out.set(id, []);
+    }
+    return out;
+  }
+
+  /**
+   * The most used words, each spelling once (its most common sense first): [{ids, id, word,
+   * norm, pos, rank}] for the coverage meter. ids: every dictionary entry with that spelling.
+   */
+  async topWords(limit = 5000) {
+    const rows = await this.db.all(
+      `SELECT l.id, l.word, l.norm, l.pos, l.rank FROM lemma l WHERE l.rank IS NOT NULL AND l.pos NOT IN ('name', 'prefix', 'suffix') ORDER BY l.rank LIMIT ${Number(limit * 2) | 0}`,
+      [],
+    );
+    const byNorm = new Map();
+    for (const r of rows) {
+      const cur = byNorm.get(r.norm);
+      if (cur) cur.ids.push(r.id);
+      else byNorm.set(r.norm, { ids: [r.id], id: r.id, word: r.word, norm: r.norm, pos: r.pos, rank: r.rank });
+    }
+    return [...byNorm.values()].slice(0, limit);
   }
 
   /** Base words by id (any number), keyed by id. */

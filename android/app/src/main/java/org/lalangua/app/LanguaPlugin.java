@@ -208,11 +208,70 @@ public class LanguaPlugin extends Plugin {
         call.resolve();
     }
 
+    /** What was typed into notifications: replies to text-style messages, and typed answers. */
+    @PluginMethod
+    public void quizTexts(PluginCall call) {
+        JSArray out = new JSArray();
+        for (TextLog.Entry e : Quiz.texts(getContext()).read()) {
+            JSObject o = new JSObject();
+            o.put("seq", e.seq);
+            o.put("at", e.time);
+            o.put("style", e.style);
+            o.put("ok", e.ok == null ? JSONObject.NULL : e.ok);
+            o.put("word", e.word);
+            o.put("target", e.target);
+            o.put("key", e.key);
+            o.put("prompt", e.prompt);
+            o.put("msg", e.msg);
+            o.put("text", e.text);
+            out.put(o);
+        }
+        JSObject r = new JSObject();
+        r.put("entries", out);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void quizTextsAck(PluginCall call) {
+        Quiz.texts(getContext()).ack(call.getLong("upTo", 0L));
+        call.resolve();
+    }
+
     @PluginMethod
     public void quizStatus(PluginCall call) {
         JSObject r = toJS(Quiz.status(getContext()));
         r.put("permission", Notifier.allowed(getContext()) ? "granted" : "denied");
+        // 3 and up: with sound (Android may have moved the channel to silent)
+        r.put("importance", Notifier.quizImportance(getContext()));
+        r.put("widgets", Widget.count(getContext()));
         call.resolve(r);
+    }
+
+    /** Posts one question now ("Try it" in Settings): {item} built by the screens. */
+    @PluginMethod
+    public void quizTry(PluginCall call) {
+        JSObject item = call.getObject("item", new JSObject());
+        work.execute(() -> {
+            boolean posted = Quiz.postItem(getContext(), item);
+            JSObject r = new JSObject();
+            r.put("posted", posted);
+            call.resolve(r);
+        });
+    }
+
+    /** Android's settings for the practice-question channel (sound, pop on screen). */
+    @PluginMethod
+    public void openQuizChannelSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            Intent i = new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
+                .putExtra(Settings.EXTRA_CHANNEL_ID, Notifier.CH_QUIZ);
+            if (start(i)) {
+                call.resolve();
+                return;
+            }
+        }
+        openNotificationSettings(call);
     }
 
     @PluginMethod

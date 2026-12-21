@@ -46,5 +46,7 @@ export function restoreBackup(lib, text, mode = 'merge') {
     counts[s] = n;
   }
   lib.ensureSystemLists();
+  // a backup from an older version: its cards get FSRS states, its words dictation cards
+  lib.migrate({ force: true });
   return counts;
 }

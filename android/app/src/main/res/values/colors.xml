@@ -3,4 +3,14 @@
     <color name="window_background">#F6F4F0</color>
     <color name="brand">#C2502B</color>
     <color name="brand_dark">#9E3E1F</color>
+    <!-- the home-screen widget, light and dark like the app -->
+    <color name="widget_card">#FFFFFF</color>
+    <color name="widget_soft">#F0EDE7</color>
+    <color name="widget_ink">#1E1C19</color>
+    <color name="widget_muted">#6F6A62</color>
+    <color name="widget_accent">#C2502B</color>
+    <color name="widget_good">#2F8A57</color>
+    <color name="widget_good_soft">#DCF0E3</color>
+    <color name="widget_bad">#C0392B</color>
+    <color name="widget_bad_soft">#F7DEDB</color>
 </resources>

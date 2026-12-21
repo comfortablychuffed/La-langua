@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Your words: lists ("playlists") and every word. A list opens with its words and ways to
-// practice it; a word opens to edit what it says, which lists it's in, and how well it's known.
+// practice it; a word opens to edit what it says (and your reminder for it), which lists it's in,
+// what it's been mixed up with, and how well it's known.
 
 import { esc, icon, onAct, debounce } from './dom.js';
 import { wordRow, emptyState, exampleBlock } from './parts.js';
@@ -10,7 +11,8 @@ import { buildSession } from '../core/practice.js';
 import { writeVocab } from '../core/csv.js';
 import { expandFiles, importVocab, linkWords } from '../core/importer.js';
 import { isBackup, restoreBackup } from '../core/backup.js';
-import { MODE_LABEL, strength } from '../core/srs.js';
+import { MODE_LABEL, strength, recall } from '../core/srs.js';
+import { isPack } from '../core/messages.js';
 import { fileStamp, relTime, plural } from '../core/util.js';
 import { log, errorText } from '../core/log.js';
 
@@ -33,10 +35,11 @@ function renderLists(app, el) {
   const lib = app.lib;
   const now = Date.now();
   const count = (id) => lib.listWords(id, now).length;
-  const smart = ['due', 'struggling', 'new', 'all'];
+  // the mix-ups and looked-up lists show once they have words
+  const smart = ['due', 'struggling', 'mixups', 'lookedup', 'new', 'all'].filter((id) => !['mixups', 'lookedup'].includes(id) || count(id));
   const lists = lib.lists();
   el.innerHTML = `<div class="list">${smart
-    .map((id) => `<button class="item" data-act="list" data-id="${id}"><span class="ic">${icon({ due: 'bell', struggling: 'warn', new: 'sparkle', all: 'book' }[id], 'sm')}</span><div class="grow"><div class="t">${esc(SMART[id])}</div></div><span class="count">${count(id)}</span><span class="chev">${icon('chev', 'sm')}</span></button>`)
+    .map((id) => `<button class="item" data-act="list" data-id="${id}"><span class="ic">${icon({ due: 'bell', struggling: 'warn', new: 'sparkle', all: 'book', mixups: 'swap', lookedup: 'search' }[id], 'sm')}</span><div class="grow"><div class="t">${esc(SMART[id])}</div></div><span class="count">${count(id)}</span><span class="chev">${icon('chev', 'sm')}</span></button>`)
     .join('')}</div>
     <div class="section-title">Your lists</div>
     <div class="list">${lists
@@ -90,7 +93,7 @@ export function openList(app, listId) {
       page.extra.innerHTML = l.kind === 'smart' ? '' : `<button class="iconbtn" data-act="menu" aria-label="More">${icon('dots')}</button>`;
       view.innerHTML = `<div class="card"><div class="row"><div class="grow"><div class="muted small">${plural(words.length, 'word')} · ${due} due</div></div></div>
         <div class="btns" style="margin-top:12px"><button class="btn primary" data-act="mixed">${icon('play', 'sm')} Practice</button><button class="btn" data-act="learn">Learn new</button></div>
-        <div class="btns" style="margin-top:10px"><button class="btn" data-act="listen">${icon('headphones', 'sm')} Listen</button><button class="btn" data-act="ear">${icon('ear', 'sm')} By ear</button></div>
+        <div class="btns" style="margin-top:10px"><button class="btn" data-act="listen">${icon('headphones', 'sm')} Listen</button><button class="btn" data-act="ear">${icon('ear', 'sm')} By ear</button><button class="btn" data-act="write">${icon('keyboard', 'sm')} Dictation</button></div>
         <div class="btns" style="margin-top:10px"><button class="btn" data-act="all">Review all</button>${verbs ? `<button class="btn" data-act="drill">${icon('pen', 'sm')} Conjugate (${verbs})</button>` : ''}</div></div>
         ${words.length ? `<div class="list">${words.map((w) => wordRow(lib, w)).join('')}</div>` : emptyState('layers', listId === FOUND ? 'Words you keep from look-ups land here.' : 'No words in this list yet.')}`;
     };
@@ -106,6 +109,7 @@ export function openList(app, listId) {
       learn: () => run('learn', 'Learn new'),
       all: () => run('all', 'Review all'),
       ear: () => run('ear', 'By ear'),
+      write: () => run('write', 'Dictation'),
       listen: () => app.screens.listen(app, { listId }),
       drill: () => app.screens.drill(app, { listId }),
       word: (b) => openWord(app, b.dataset.id),
@@ -165,6 +169,8 @@ export function openWord(app, wordId) {
       page.setTitle(w.text);
       const modes = lib.enabledModes();
       const cards = lib.cards(w.id).filter((c) => modes.includes(c.mode));
+      const mix = lib.mixupsOf(w.id);
+      const held = lib.heldBy(w.id);
       view.innerHTML = `<div class="card">
           <div class="word-head"><div class="w grow">${esc(w.text)}</div><button class="iconbtn accent" data-act="say" data-text="${esc(w.text)}">${icon('speaker')}</button></div>
           <div style="font-size:19px;margin:6px 0">${esc(w.meaning || '—')}</div>
@@ -175,14 +181,20 @@ export function openWord(app, wordId) {
           ${w.example ? exampleBlock(app.lang, w.example, { note: w.example.note }) : ''}
           ${w.notes ? `<p class="small" style="white-space:pre-wrap">${esc(w.notes)}</p>` : ''}
           ${w.context ? `<p class="small muted">Found in: “${esc(w.context)}”</p>` : ''}
-          <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="edit">${icon('edit', 'sm')} Edit</button>${w.lemmaId != null || app.lang.isWord(w.text) ? `<button class="btn sm" data-act="dict">${icon('search', 'sm')} Dictionary</button>` : ''}</div>
+          ${w.hook ? `<div class="hookline">${icon('bulb', 'sm')} ${esc(w.hook)}</div>` : ''}
+          <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="edit">${icon('edit', 'sm')} Edit</button>${w.lemmaId != null || app.lang.isWord(w.text) ? `<button class="btn sm" data-act="dict">${icon('search', 'sm')} Dictionary</button>` : ''}${w.hook ? '' : `<button class="btn sm" data-act="hook">${icon('bulb', 'sm')} Reminder</button>`}</div>
         </div>
+        ${mix.length ? `<div class="card"><h3>Mixed up with</h3><div class="chips">${mix.map((m) => `<button class="chip" data-act="open" data-id="${esc(m.id)}">${esc(m.text)} <small>${esc((m.meaning || '').split(';')[0].slice(0, 30))}</small></button>`).join('')}</div><div class="small muted" style="margin-top:6px">They come up one after the other, to tell them apart.</div></div>` : ''}
+        ${held ? `<div class="notice info">${icon('swap')}<div class="grow small">Waiting until <b>${esc(held.text)}</b> is learned: they’re easy to mix up, so this one starts once that one has settled.</div></div>` : ''}
         <div class="card"><h3>Lists</h3><div class="chips">${lib
           .lists()
           .map((l) => `<button class="chip${w.lists.includes(l.id) ? ' on' : ''}" data-act="toggle" data-id="${esc(l.id)}">${esc(l.name)}</button>`)
           .join('')}</div></div>
         <div class="card"><h3>Practice</h3>${cards
-          .map((c) => `<div class="row" style="margin:6px 0"><div class="grow">${esc(MODE_LABEL[c.mode])}</div><span class="small muted">${c.state === 'new' ? 'not yet' : `${c.right}✓ ${c.wrong}✗ · next ${relTime(c.due)}`}</span><span class="strength"><i style="width:${strength(c)}%"></i></span></div>`)
+          .map((c) => {
+            const r = recall(c);
+            return `<div class="row" style="margin:6px 0"><div class="grow">${esc(MODE_LABEL[c.mode])}</div><span class="small muted">${c.state === 'new' ? 'not yet' : `${c.right}✓ ${c.wrong}✗${r != null ? ` · ${Math.round(r * 100)}% now` : ''} · next ${relTime(c.due)}`}</span><span class="strength"><i style="width:${strength(c)}%"></i></span></div>`;
+          })
           .join('')}
           <div class="btns" style="margin-top:10px"><button class="btn primary" data-act="practice">${icon('play', 'sm')} Practice now</button></div></div>
         <button class="btn block ghost" data-act="delete" style="color:var(--bad)">${icon('trash', 'sm')} Delete word</button>`;
@@ -192,7 +204,9 @@ export function openWord(app, wordId) {
     onAct(page.el, {
       say: (el) => app.speak(el.dataset.text),
       edit: () => editWord(app, wordId, draw),
-      dict: async () => (await import('./lookup.js')).openLookup(app, lib.word(wordId).lemma || lib.word(wordId).text),
+      hook: async () => (await import('./practice.js')).hookSheet(app, wordId, draw),
+      open: (el) => openWord(app, el.dataset.id),
+      dict: async () => (await import('./lookup.js')).openLookup(app, lib.word(wordId).lemma || lib.word(wordId).text, { source: 'library' }),
       toggle: (el) => {
         const w = lib.word(wordId);
         if (w.lists.includes(el.dataset.id)) lib.removeFromList(wordId, el.dataset.id);
@@ -217,7 +231,7 @@ function editWord(app, wordId, done) {
   const w = app.lib.word(wordId);
   app.sheet('Edit', (el, close) => {
     const f = (id, label, value, ph = '') => `<label class="field"><span>${label}</span><input class="input" id="${id}" value="${esc(value || '')}" placeholder="${esc(ph)}"></label>`;
-    el.innerHTML = `${f('text', 'Spanish', w.text)}${f('meaning', 'Meaning', w.meaning)}${f('literal', 'Literally', w.literal, 'Word for word, if it helps')}${f('also', 'Also used as', w.alsoUsedAs)}
+    el.innerHTML = `${f('text', 'Spanish', w.text)}${f('meaning', 'Meaning', w.meaning)}${f('literal', 'Literally', w.literal, 'Word for word, if it helps')}${f('also', 'Also used as', w.alsoUsedAs)}${f('hook', 'Your reminder', w.hook, 'Shown after Reveal, for a word that slips')}
       <label class="field"><span>Notes</span><textarea class="input" id="notes">${esc(w.notes || '')}</textarea></label>
       <div class="btns"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="save">Save</button></div>`;
     onAct(el, {
@@ -225,7 +239,7 @@ function editWord(app, wordId, done) {
       save: () => {
         const v = (id) => el.querySelector(`#${id}`).value.trim();
         if (!v('text')) return;
-        app.lib.updateWord(wordId, { text: v('text'), meaning: v('meaning'), literal: v('literal'), alsoUsedAs: v('also'), notes: v('notes') });
+        app.lib.updateWord(wordId, { text: v('text'), meaning: v('meaning'), literal: v('literal'), alsoUsedAs: v('also'), hook: v('hook'), notes: v('notes') });
         close();
         done();
       },
@@ -261,6 +275,14 @@ export async function importFiles(app) {
   } catch (e) {
     log.warn('import', errorText(e));
     return app.toast('Couldn’t read that file');
+  }
+  // prompt packs (word, style, message) go to the packs, the rest are word lists
+  const packs = expanded.filter((f) => isPack(f.text));
+  if (packs.length) {
+    const { importPack } = await import('./messages.js');
+    for (const f of packs) importPack(app, f.name, f.text);
+    expanded = expanded.filter((f) => !packs.includes(f));
+    if (!expanded.length) return;
   }
   const hasCategories = expanded.some((f) => /^category,/i.test(f.text.trim()));
   app.sheet('Import words', (el, close) => {

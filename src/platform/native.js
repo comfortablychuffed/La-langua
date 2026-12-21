@@ -64,6 +64,19 @@ export const platform = {
   async quizTest() {
     return Langua.quizTest();
   },
+  async quizTry(item) {
+    return Langua.quizTry({ item });
+  },
+  async quizTexts() {
+    const r = await Langua.quizTexts();
+    return r.entries || [];
+  },
+  async quizTextsAck(upTo) {
+    await Langua.quizTextsAck({ upTo });
+  },
+  async openQuizChannelSettings() {
+    await Langua.openQuizChannelSettings();
+  },
   async requestNotifications() {
     return Langua.requestNotifications();
   },

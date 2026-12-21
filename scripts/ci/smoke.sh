@@ -4,7 +4,9 @@
 # Runs the release APK on an Android emulator in CI and tries what can't be tested off a phone:
 # the app starts (with no internet permission), the look-up popup from a text selection, and
 # Circle to look up: the bubble, the frozen screen, a circle drawn around a word, the popup with
-# what was circled, Add; then holding the volume button. It reports what it saw: notes on the
+# what was circled, Add; then holding the volume button; then practice in notifications: a
+# text-style message answered in the notification, an answer typed into one, and the replies
+# back in the app; and that the home-screen widget is offered. It reports what it saw: notes on the
 # run's page, and in the run's log La Langua's own log, Android's crash log and screenshots
 # (base64 JPEGs between "=====SHOT name=====" and "=====END=====").
 # It never fails the run: an emulator isn't a phone, so it informs, it doesn't block a release.
@@ -223,6 +225,84 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Circle to look up' &
 else
   warn "Couldn't reach the Circle to look up settings in the app: $(texts | cut -c1-300)"
 fi
+
+# ---- 5. notification practice: a text to reply to, an answer typed in --------------------------
+saved() { applog | grep -c "$1"; }
+reply_in_notification() {  # $1: button text, $2: text to type (spaces as %s), $3: log line to expect
+  local n0
+  n0=$(saved "$3")
+  adb shell cmd statusbar expand-notifications
+  sleep 3
+  dump
+  if ! tap_text "^($1|${1^^})\$"; then
+    warn "No '$1' button in the notification: $(texts | head -14 | tr '\n' '|' | cut -c1-300)"
+    adb shell cmd statusbar collapse
+    return 1
+  fi
+  sleep 2
+  adb shell input text "$2"
+  sleep 1
+  adb shell input keyevent KEYCODE_ENTER
+  sleep 3
+  if [ "$(saved "$3")" -le "$n0" ]; then
+    tap_text '^(Send|Enviar|SEND)$' && sleep 3
+  fi
+  if [ "$(saved "$3")" -gt "$n0" ]; then return 0; fi
+  return 1
+}
+adb shell am start -W -n $PKG/.MainActivity
+sleep 4
+tap_text '^Back$' && sleep 2
+if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practice$' && sleep 3; then
+  # the switch at the top of the page (notifications were allowed at install)
+  tap_text '^Send me questions$'
+  sleep 3
+  shot 15-notification-settings
+  for _ in 1 2 3 4; do
+    if tap_text '^Question$'; then break; fi
+    adb shell input swipe 540 1900 540 900 300
+    sleep 1
+  done
+  sleep 4
+  if reply_in_notification Reply 'Si,%sya%sla%spague%sayer' 'Reply saved'; then
+    note "A text-style message: the reply typed in the notification was saved"
+  else
+    warn "The reply to a text-style message wasn't saved: $(applog | tail -4 | tr '\n' '|')"
+  fi
+  dump
+  shot 16-replied
+  note "The message after replying: $(texts | head -10 | tr '\n' '|' | cut -c1-240)"
+  adb shell cmd statusbar collapse
+  sleep 2
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 3
+  tap_text '^Typed$' || { adb shell input swipe 540 1900 540 900 300; sleep 1; tap_text '^Typed$'; }
+  sleep 4
+  if reply_in_notification Answer 'la%scuenta' 'Typed answer in a notification'; then
+    note "An answer typed into a notification was checked: $(applog | grep 'Typed answer in a notification' | tail -1 | cut -c1-160)"
+  else
+    warn "An answer typed into a notification wasn't checked: $(applog | tail -4 | tr '\n' '|')"
+  fi
+  dump
+  shot 17-typed-result
+  note "The notification after the typed answer: $(texts | head -10 | tr '\n' '|' | cut -c1-240)"
+  adb shell cmd statusbar collapse
+  sleep 2
+  # back in the app: the reply is in Your replies
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 5
+  tap_text '^Back$' && sleep 2
+  if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Your replies$' && sleep 3; then
+    dump
+    shot 18-your-replies
+    if texts | grep -qi 'ya la pague ayer'; then note "Your replies shows the reply"; else warn "Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"; fi
+  else
+    warn "Couldn't open Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"
+  fi
+else
+  warn "Couldn't reach Notification practice in the app: $(texts | cut -c1-300)"
+fi
+if adb shell dumpsys appwidget 2> /dev/null | grep -q "org.lalangua.app/.Widget\|org.lalangua.app.Widget"; then note "The home-screen widget is offered to the launcher"; else warn "The home-screen widget isn't listed by Android"; fi
 
 # ---- what happened --------------------------------------------------------------------------------
 crashes=$(adb logcat -d -b crash | grep -c "FATAL EXCEPTION")

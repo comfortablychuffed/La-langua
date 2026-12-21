@@ -10,6 +10,8 @@ const state = {
   logs: [],
   listeners: { capture: [], listen: [], resume: [], back: [], openWord: [] },
   journal: [],
+  texts: [],
+  tried: null,
   queue: [],
   listen: { playing: false, index: 0, items: [] },
   capture: { bubble: true, volume: false, volumeKey: 'up' },
@@ -98,12 +100,25 @@ export const platform = {
     state.journal = state.journal.filter((e) => e.seq > upTo);
   },
   async quizStatus() {
-    return { permission: 'granted', nextAt: 0, lastPostedAt: 0, posted: 0, queue: state.queue.length };
+    const imp = params().get('importance');
+    return { permission: 'granted', nextAt: 0, lastPostedAt: 0, posted: 0, queue: state.queue.length, importance: imp ? Number(imp) : 4, widgets: 0 };
   },
   async quizTest() {
     console.info('[web] a test notification:', state.queue[0]);
     return { posted: !!state.queue[0] };
   },
+  async quizTry(item) {
+    state.tried = item;
+    console.info('[web] try:', item);
+    return { posted: !!item };
+  },
+  async quizTexts() {
+    return (state.texts || []).slice();
+  },
+  async quizTextsAck(upTo) {
+    state.texts = (state.texts || []).filter((e) => e.seq > upTo);
+  },
+  async openQuizChannelSettings() {},
   async requestNotifications() {
     return { granted: true };
   },

@@ -4,15 +4,18 @@ package org.lalangua.app;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import androidx.core.app.RemoteInput;
 import org.json.JSONObject;
 
 /**
  * Practice notifications without opening the app: the alarm (post the next question), Reveal
- * (show the answer in the same notification), Got it / Missed (to the journal), Play (hear the
- * question, for "by ear"), and setting the alarm again after a restart, an update or a
- * time-zone change.
+ * (show the answer in the same notification), Got it / Missed (to the journal), an answer typed
+ * into the notification (checked there), a reply to a text-style message (kept for the app),
+ * Play (hear the question, for "by ear"), and setting the alarm again after a restart, an update
+ * or a time-zone change.
  */
 public class QuizReceiver extends BroadcastReceiver {
     @Override
@@ -34,6 +37,12 @@ public class QuizReceiver extends BroadcastReceiver {
                 }
                 case Quiz.ACTION_ANSWER:
                     Quiz.answer(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), intent.getBooleanExtra(Quiz.EXTRA_OK, false));
+                    break;
+                case Quiz.ACTION_TYPED:
+                    Quiz.typed(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), typedText(intent));
+                    break;
+                case Quiz.ACTION_REPLY:
+                    Quiz.reply(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), typedText(intent));
                     break;
                 case Quiz.ACTION_PLAY:
                     say(ctx, Quiz.current(ctx).optString("speakQ"), (float) Quiz.schedJson(ctx).optDouble("rate", 1.0));
@@ -58,6 +67,14 @@ public class QuizReceiver extends BroadcastReceiver {
         } catch (RuntimeException e) {
             LanguaApp.log(ctx, "Practice notification problem (" + action + "): " + LanguaApp.stack(e));
         }
+    }
+
+    /** What was typed in the notification's box. */
+    private static String typedText(Intent intent) {
+        Bundle b = RemoteInput.getResultsFromIntent(intent);
+        CharSequence t = b == null ? null : b.getCharSequence(Quiz.EXTRA_TEXT);
+        if (t == null) t = intent.getStringExtra(Quiz.EXTRA_TEXT);
+        return t == null ? "" : t.toString();
     }
 
     /** Speaks text while keeping the receiver alive (Android allows about 10 seconds). */

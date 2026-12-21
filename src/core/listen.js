@@ -21,7 +21,7 @@ export function buildPlaylist(lib, lang, { listId = 'all', order = 'due', englis
   const items = [];
   for (const w of words.slice(0, limit)) {
     const segs = [];
-    const article = w.pos === 'noun' ? lang.article?.(w.g) : '';
+    const article = w.pos === 'noun' ? lang.article?.(w.g, w.text) : '';
     for (let r = 0; r < Math.max(1, repeat); r++) segs.push({ text: article ? `${article} ${w.text}` : w.text, lang: 'es', pause: think });
     if (english && w.meaning) segs.push({ text: w.meaning, lang: 'en', pause: Math.round(think * 0.6) });
     if (sentence && w.example?.es) {

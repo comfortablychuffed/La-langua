@@ -56,10 +56,12 @@ export function wordFields(lang, result, entry, { context = '', source = 'select
     example: pickExample(lang, entry, form || lemma.word),
     context: String(context || '').slice(0, 300),
     source,
+    // the word family, so look-alikes can be spaced out
+    fam: entry?.family ? [...entry.family.b, ...entry.family.d, ...entry.family.s].map((x) => x.id) : undefined,
   };
 }
 
 /** Fields for a phrase kept as is ("te marco más tarde"), with the meaning typed in. */
-export function phraseFields(text, meaning, { source = 'select', context = '' } = {}) {
-  return { text: String(text || '').trim(), meaning: String(meaning || '').trim(), pos: 'phrase', posLabel: 'phrase', source, context };
+export function phraseFields(text, meaning, { source = 'select', context = '', literal = '' } = {}) {
+  return { text: String(text || '').trim(), meaning: String(meaning || '').trim(), literal: String(literal || '').trim(), pos: 'phrase', posLabel: 'phrase', source, context };
 }

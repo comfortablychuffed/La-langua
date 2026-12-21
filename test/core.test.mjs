@@ -24,18 +24,25 @@ async function lib(t0 = Date.UTC(2026, 11, 17, 15)) {
   return l;
 }
 
-test('spaced repetition: 1 day, 3 days, then longer; a miss starts over', () => {
-  let c = newCard('w', 'meaning', 0);
-  c = grade(c, true, 0, () => 0.5);
-  assert.equal(c.ivl, 1);
-  c = grade(c, true, DAY, () => 0.5);
-  assert.equal(c.ivl, 3);
-  c = grade(c, true, 4 * DAY, () => 0.5);
-  assert.equal(c.ivl, 8);
-  c = grade(c, false, 12 * DAY, () => 0.5);
-  assert.equal(c.ivl, 0);
-  assert.equal(c.lapses, 1);
+test('spaced repetition (FSRS): got it spaces it out, a miss brings it back in 10 minutes', () => {
+  const t0 = new Date(2026, 11, 17, 10).getTime();
+  let c = newCard('w', 'meaning', t0);
+  c = grade(c, true, t0, () => 0.5);
+  assert.equal(c.state, 'review');
+  assert.equal(c.ivl, 2); // FSRS-6: a first "got it" is stable about 2.3 days
+  const due1 = c.due;
+  c = grade(c, true, due1, () => 0.5);
+  assert.ok(c.ivl > 5, `second interval ${c.ivl}`);
+  const before = c.s;
+  c = grade(c, false, c.due, () => 0.5);
   assert.equal(c.state, 'learning');
+  assert.equal(c.lapses, 1);
+  assert.ok(c.s < before);
+  assert.equal(c.due, c.last + 10 * 60000);
+  // a higher retention target brings it back sooner
+  const a = grade(grade(newCard('x', 'meaning', t0), true, t0, () => 0.5), true, due1, () => 0.5, { retention: 0.8 });
+  const b = grade(grade(newCard('x', 'meaning', t0), true, t0, () => 0.5), true, due1, () => 0.5, { retention: 0.95 });
+  assert.ok(a.ivl > b.ivl);
 });
 
 test('a new word starts with its meaning card; the rest wait', async () => {
@@ -129,7 +136,7 @@ test('backups restore everything', async () => {
   const M = await lib();
   restoreBackup(M, text, 'replace');
   assert.equal(M.words()[0].text, 'fase');
-  assert.equal(M.cards(M.words()[0].id).length, 3);
+  assert.equal(M.cards(M.words()[0].id).length, 4);
 });
 
 test('conjugation practice', () => {

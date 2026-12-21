@@ -22,8 +22,10 @@ import org.json.JSONObject;
 /**
  * Practice in notifications, the Android half. The screens hand over a queue of ready-made
  * questions and the schedule (quizSync). An inexact alarm fires about every so often within the
- * set hours; each time the next question is posted. Reveal, Got it and Missed are handled in
- * QuizReceiver without opening the app; answers go to the journal for the screens to read.
+ * set hours; each time the next question is posted. Reveal, Got it and Missed, a typed answer
+ * and a reply to a text-style message are handled in QuizReceiver without opening the app:
+ * answers go to the journal, typed text to the text log, for the screens to read. The
+ * home-screen widget (Widget.java) asks from the same queue.
  */
 final class Quiz {
     static final String ACTION_ALARM = "org.lalangua.app.QUIZ_ALARM";
@@ -32,8 +34,11 @@ final class Quiz {
     static final String ACTION_PLAY = "org.lalangua.app.QUIZ_PLAY";
     static final String ACTION_SPEAK = "org.lalangua.app.QUIZ_SPEAK";
     static final String ACTION_DISMISS = "org.lalangua.app.QUIZ_DISMISS";
+    static final String ACTION_TYPED = "org.lalangua.app.QUIZ_TYPED";
+    static final String ACTION_REPLY = "org.lalangua.app.QUIZ_REPLY";
     static final String EXTRA_OK = "ok";
     static final String EXTRA_KEY = "key";
+    static final String EXTRA_TEXT = "text";
 
     private static final String P_SCHED = "quizSched";
     private static final String P_POS = "quizPos";
@@ -58,6 +63,14 @@ final class Quiz {
         return journal;
     }
 
+    private static TextLog texts;
+
+    /** Replies and typed answers, for the screens (TextLog.java). */
+    static synchronized TextLog texts(Context ctx) {
+        if (texts == null) texts = new TextLog(new File(ctx.getApplicationContext().getFilesDir(), "quiz-texts.tsv"));
+        return texts;
+    }
+
     // ---- the queue and the schedule, from the screens --------------------------------------
 
     /** Saves the questions and the schedule, and sets the next alarm. Returns the next time. */
@@ -66,6 +79,7 @@ final class Quiz {
         SharedPreferences p = LanguaApp.prefs(ctx);
         // a missed alarm noted earlier stays until the app has seen it; a new schedule starts fresh
         p.edit().putString(P_SCHED, sched.toString()).putInt(P_POS, 0).apply();
+        Widget.refresh(ctx);
         return arm(ctx);
     }
 
@@ -171,15 +185,28 @@ final class Quiz {
         int pos = p.getInt(P_POS, 0);
         JSONObject item = q.optJSONObject(pos % q.length());
         if (item == null) return false;
+        if (!show(ctx, item)) return false;
+        p.edit().putInt(P_POS, pos + 1).apply();
+        return true;
+    }
+
+    /** Posts this question now (Settings, "Try it"), as the current one. */
+    static synchronized boolean postItem(Context ctx, JSONObject item) {
+        return item != null && item.length() > 0 && show(ctx, item);
+    }
+
+    private static boolean show(Context ctx, JSONObject item) {
+        SharedPreferences p = LanguaApp.prefs(ctx);
+        long now = System.currentTimeMillis();
+        try {
+            item.put("postedAt", now);
+        } catch (JSONException ignored) {
+            // a plain value: can't fail
+        }
         boolean sound = schedJson(ctx).optBoolean("sound", true);
         if (!Notifier.question(ctx, item, sound)) return false;
-        p.edit()
-            .putInt(P_POS, pos + 1)
-            .putString(P_CURRENT, item.toString())
-            .putLong(P_POSTED_AT, System.currentTimeMillis())
-            .putInt(P_POSTED, p.getInt(P_POSTED, 0) + 1)
-            .apply();
-        LanguaApp.log(ctx, "Practice question: " + item.optString("key"));
+        p.edit().putString(P_CURRENT, item.toString()).putLong(P_POSTED_AT, now).putInt(P_POSTED, p.getInt(P_POSTED, 0) + 1).apply();
+        LanguaApp.log(ctx, "Practice question: " + item.optString("key") + " (" + item.optString("style", "flip") + ")");
         return true;
     }
 
@@ -193,16 +220,45 @@ final class Quiz {
 
     /** Got it / Missed: into the journal; a missed question comes back a few questions later. */
     static synchronized void answer(Context ctx, String key, boolean ok) {
-        JSONObject item = current(ctx);
-        if (key != null && !key.equals(item.optString("key"))) {
-            // an older notification's button: find its question in the queue
-            JSONObject found = find(ctx, key);
-            if (found != null) item = found;
-        }
+        JSONObject item = itemFor(ctx, key);
         journal(ctx).add(System.currentTimeMillis(), ok, item.optString("kind"), item.optString("card"), item.optString("key", key == null ? "" : key));
         Notifier.cancelQuestion(ctx);
         if (!ok) requeue(ctx, item);
+        Widget.refresh(ctx);
         LanguaApp.log(ctx, "Answered in a notification: " + item.optString("key") + (ok ? " got it" : " missed"));
+    }
+
+    /** The question a button belongs to: the one showing, or an older one from the queue. */
+    private static JSONObject itemFor(Context ctx, String key) {
+        JSONObject item = current(ctx);
+        if (key != null && !key.equals(item.optString("key"))) {
+            JSONObject found = find(ctx, key);
+            if (found != null) item = found;
+        }
+        return item;
+    }
+
+    /** An answer typed into a "type it" question: checked, recorded, the result shown. */
+    static synchronized void typed(Context ctx, String key, String text) {
+        JSONObject item = itemFor(ctx, key);
+        if (item.length() == 0) return;
+        Answer.Result r = Answer.check(text, Notifier.list(item.optJSONArray("accept")), Notifier.list(item.optJSONArray("bare")), Notifier.list(item.optJSONArray("articles")), item.optBoolean("needArticle", false), item.optString("expected", item.optString("a")));
+        long now = System.currentTimeMillis();
+        journal(ctx).add(now, r.ok, item.optString("kind"), item.optString("card"), item.optString("key", key == null ? "" : key));
+        texts(ctx).add(now, "type", r.ok, item.optString("word"), "", item.optString("key"), "", item.optString("q"), text);
+        Notifier.typedResult(ctx, item, r, schedJson(ctx).optBoolean("sound", true));
+        if (!r.ok) requeue(ctx, item);
+        Widget.refresh(ctx);
+        LanguaApp.log(ctx, "Typed answer in a notification: " + item.optString("key") + (r.ok ? " right" : " wrong") + (r.accent ? " (accent)" : "") + (r.article.isEmpty() ? "" : " (article " + r.article + ")"));
+    }
+
+    /** A reply to a text-style message: kept for the app, shown under the message. */
+    static synchronized void reply(Context ctx, String key, String text) {
+        JSONObject item = itemFor(ctx, key);
+        if (item.length() == 0 || text == null || text.trim().isEmpty()) return;
+        texts(ctx).add(System.currentTimeMillis(), item.optString("style", "question"), null, item.optString("word"), item.optString("target"), item.optString("key"), item.optString("prompt"), item.optString("msg"), text.trim());
+        Notifier.message(ctx, item, schedJson(ctx).optBoolean("sound", true), text.trim());
+        LanguaApp.log(ctx, "Reply saved: " + item.optString("key") + " (" + text.trim().length() + " characters)");
     }
 
     private static JSONObject find(Context ctx, String key) {
@@ -214,7 +270,7 @@ final class Quiz {
         return null;
     }
 
-    private static void requeue(Context ctx, JSONObject item) {
+    static void requeue(Context ctx, JSONObject item) {
         JSONArray q = queue(ctx);
         if (q.length() == 0 || item.length() == 0) return;
         int pos = LanguaApp.prefs(ctx).getInt(P_POS, 0) % q.length();

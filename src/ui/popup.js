@@ -4,11 +4,13 @@
 // pick "La Langua" in the menu (or Share it), or circle it on the screen (Circle to look up),
 // and this sheet slides up over that app: what's being looked up, in a box you can fix, and the
 // word card with Add and Skip. When you're done it closes and you're back where you were.
-// A longer selection shows its words to tap; a shared screenshot shows the text found in it.
+// A longer selection shows its words to tap, each with its word-for-word reading under it; a
+// shared screenshot shows the text found in it.
 
 import { esc, icon, onAct, debounce } from './dom.js';
-import { WordCard, pictureSheet, readPicture } from './lookup.js';
+import { WordCard, pictureSheet, readPicture, interlinear } from './lookup.js';
 import { log, errorText } from '../core/log.js';
+import { literalGloss, tokenize } from '../core/gloss.js';
 
 /** Fills the page with the popup for a capture: {kind: text|image, text, imagePath}. */
 export function renderPopup(app, capture) {
@@ -164,18 +166,45 @@ export function showCard(app, text, { context = '', source = 'select' } = {}, po
   return card;
 }
 
-/** A sentence: its words to tap (or the whole thing to keep as a phrase). */
+/**
+ * A sentence: each word with its literal reading under it ("Tengo 5 años": I have · 5 · years),
+ * the whole reading below; tap a word to look it up, or look up all of it to keep it.
+ */
 export function showSentence(app, text, popup = app.popup) {
-  const words = app.lang.words(text);
+  const plain = { tokens: tokenize(text).filter((t) => t.kind === 'word' || t.kind === 'num').map((t) => ({ ...t, gloss: '…' })) };
   popup.body.innerHTML = `<div class="card"><div class="small muted" style="margin-bottom:8px">Tap a word to look it up</div>
-    <div class="chips">${words.map((w, i) => `<button class="chip" data-act="w" data-i="${i}">${esc(w.word)}</button>`).join('')}</div></div>
+    <div id="il">${interlinear(plain)}</div><div class="literal" id="lit"></div></div>
     <div class="small muted" style="padding:0 4px">${esc(text)}</div>`;
   popup.foot.innerHTML = `<div class="btns"><button class="btn" data-act="x">Close</button><button class="btn outline" data-act="phrase">Look up all of it</button></div>`;
   const back = () => showSentence(app, text, popup);
+  const wire = () =>
+    popup.body.querySelectorAll('.il').forEach((el, i) => {
+      el.dataset.act = 'w';
+      el.dataset.i = String(i);
+    });
+  wire();
+  const words = tokenize(text).filter((t) => t.kind === 'word' || t.kind === 'num');
+  (async () => {
+    try {
+      await app.dictReady;
+      app.glossCache = app.glossCache || new Map();
+      const own = (id) => app.lib.wordsForLemma(id, app.lang.fold)[0]?.meaning || '';
+      const g = await literalGloss(app.dict, app.lang, text, { cache: app.glossCache, own });
+      const il = popup.body.querySelector('#il');
+      if (!il) return;
+      il.innerHTML = interlinear(g);
+      popup.body.querySelector('#lit').innerHTML = `<span class="muted">Literally:</span> ${esc(g.line)}`;
+      wire();
+    } catch (e) {
+      log.warn('gloss', errorText(e));
+    }
+  })();
   onAct(popup.body, {
     w: (el) => {
+      const w = words[Number(el.dataset.i)];
+      if (!w || w.kind !== 'word') return;
       popup.back = back;
-      showCard(app, words[Number(el.dataset.i)].word, { context: text }, popup);
+      showCard(app, w.text, { context: text }, popup);
     },
   });
   onAct(popup.foot, {

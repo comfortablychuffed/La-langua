@@ -23,6 +23,7 @@ import { Dictionary } from '../../src/core/dict.js';
 import * as es from '../../src/lang/es/index.js';
 import { lines } from './sources.mjs';
 import { SCHEMA, INDEXES } from './schema.mjs';
+import { englishRows } from '../../src/core/english-index.js';
 
 const dataDir = process.argv[2];
 const outPath = process.argv[3] || 'dist-dict/es.db';
@@ -314,6 +315,16 @@ for (const [idx, id] of usedSentences) {
 }
 const insE = db.prepare('INSERT OR IGNORE INTO example VALUES (?,?,?,?)');
 for (const [lid, list] of best) list.forEach((x, i) => insE.run(lid, usedSentences.get(x.idx), x.form, i));
+// English to Spanish: each meaning's English words -> the word
+const insEn = db.prepare('INSERT OR IGNORE INTO en VALUES (?,?,?,?)');
+let enRows = 0;
+for (const l of ordered) {
+  for (const [term, s, k] of englishRows(l)) {
+    insEn.run(term, l.id, s, k);
+    enRows++;
+  }
+}
+log(`${enRows} English index rows`);
 db.exec(INDEXES);
 let dataCommit = '';
 try {
@@ -323,13 +334,14 @@ try {
 }
 const meta = {
   lang: 'es',
-  schema: '1',
+  schema: '2',
   built: new Date(process.env.SOURCE_DATE_EPOCH ? Number(process.env.SOURCE_DATE_EPOCH) * 1000 : Date.now()).toISOString().slice(0, 10),
   source: 'github.com/doozan/spanish_data',
   sourceCommit: dataCommit,
   words: String(ordered.length),
   forms: String(formRows.size),
   sentences: String(usedSentences.size),
+  english: String(enRows),
   credits: 'Meanings and word forms: Wiktionary contributors (CC BY-SA). Example sentences: Tatoeba (CC BY 2.0 FR). Word frequency: Hermit Dave, FrequencyWords (CC BY-SA 4.0). Prepared by Jeff Doozan, spanish_data (CC BY 4.0).',
   checks: JSON.stringify(stats),
 };

@@ -11,6 +11,9 @@ import { shuffle } from './util.js';
  *   learn  new cards only
  *   all    every card of the list, weakest first (practice ahead)
  *   ear    "by ear" cards of the list, due first then the rest
+ *   write  dictation cards of the list, due first then the rest
+ * A card whose word has a mix-up partner brings the partner's card right after it, so the two
+ * are told apart side by side.
  */
 export function buildSession(lib, { listId = 'all', kind = 'mixed', size, modes, now = lib.now() } = {}) {
   const s = lib.settings();
@@ -19,11 +22,11 @@ export function buildSession(lib, { listId = 'all', kind = 'mixed', size, modes,
   if (kind === 'review') return lib.dueCards({ listId, modes: m, now }).slice(0, n).map((c) => c.id);
   // asking for new words gets them, even past today's allowance (which paces the mixed sessions)
   if (kind === 'learn') return lib.newCards({ listId, modes: m, limit: n }).map((c) => c.id);
-  if (kind === 'ear') {
-    const due = lib.dueCards({ listId, modes: ['ear'], now });
+  if (kind === 'ear' || kind === 'write') {
+    const due = lib.dueCards({ listId, modes: [kind], now });
     const rest = lib
       .listWords(listId)
-      .map((w) => lib.card(w.id, 'ear'))
+      .map((w) => lib.card(w.id, kind))
       .filter((c) => c && !due.includes(c));
     return [...due, ...shuffle(rest)].slice(0, n).map((c) => c.id);
   }
@@ -41,14 +44,38 @@ export function buildSession(lib, { listId = 'all', kind = 'mixed', size, modes,
   // new cards spread through the due ones, not all at the end
   const out = due.slice(0, n).map((c) => c.id);
   fresh.forEach((c, i) => out.splice(Math.min(out.length, (i + 1) * 3), 0, c.id));
-  return out.slice(0, n);
+  return withMixups(lib, out.slice(0, n));
 }
 
-/** What a card shows. Returns {prompt, answer}; each has main, sub, speak (Spanish to read). */
-export function cardView(lang, word, mode) {
-  const article = word.pos === 'noun' ? lang.article?.(word.g) : '';
+/** After each card of a word with mix-ups, its partner's card of the same kind (once). */
+export function withMixups(lib, ids) {
+  const out = [];
+  const seen = new Set(ids);
+  for (const id of ids) {
+    out.push(id);
+    const c = lib.store.get('cards', id);
+    if (!c) continue;
+    for (const other of lib.mixupsOf(c.wordId)) {
+      const oc = lib.card(other.id, c.mode);
+      if (oc && oc.state !== 'new' && !seen.has(oc.id)) {
+        seen.add(oc.id);
+        out.push(oc.id);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * What a card shows. Returns {prompt, answer}; each has main, sub, speak (Spanish to read).
+ * opts: {mixups: [words it's been mixed up with], sentences: dictation reads the example sentence}.
+ */
+export function cardView(lang, word, mode, { mixups = [], sentences = false } = {}) {
+  const article = word.pos === 'noun' ? lang.article?.(word.g, word.text) : '';
   const spanish = article ? `${article} ${word.text}` : word.text;
   const lines = [];
+  if (word.hook) lines.push({ label: 'your reminder', text: word.hook, kind: 'hook' });
+  for (const m of mixups) lines.push({ label: 'not to be confused with', text: `${m.text} — ${m.meaning || ''}`, kind: 'mixup' });
   if (word.literal) lines.push({ label: 'literally', text: word.literal });
   if (word.alsoUsedAs) lines.push({ label: 'also', text: word.alsoUsedAs });
   if (word.keyForms) lines.push({ label: 'forms', text: word.keyForms });
@@ -66,6 +93,13 @@ export function cardView(lang, word, mode) {
     return {
       prompt: { main: '', sub: 'Listen. What does it mean?', speak: word.text, ear: true },
       answer: { main: spanish, sub: word.meaning, speak: word.text, lines },
+    };
+  }
+  if (mode === 'write') {
+    const heard = sentences && word.example?.es ? word.example.es : spanish;
+    return {
+      prompt: { main: '', sub: 'Listen. Type what you hear.', speak: heard, ear: true, dictation: heard },
+      answer: { main: heard, sub: heard === spanish ? word.meaning : `${spanish} — ${word.meaning}`, speak: heard, lines },
     };
   }
   return {

@@ -1,19 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Settings: practice, notification practice, the voice, Circle to look up (the bubble and the
-// volume button), staying on in the background (battery settings, and why Android last stopped
-// the app), your data (import, export, backup), the log, and about (version, dictionary,
-// credits, privacy).
+// Settings: practice (how well to remember, typing, dictation, look-alikes), notification
+// practice (styles, try one now, Android's silent setting), your replies and prompt packs, the
+// home-screen widget, the voice, Circle to look up (the bubble and the volume button), staying
+// on in the background (battery settings, and why Android last stopped the app), your data
+// (import, export, backup), the log, and about (version, dictionary, credits, privacy).
 
 import { esc, icon, onAct, switchRow } from './dom.js';
 import { SMART } from '../core/library.js';
-import { MODE_LABEL } from '../core/srs.js';
-import { buildQueue, scheduleFrom, nextTime } from '../core/quiz.js';
+import { MODE_LABEL, RETENTIONS } from '../core/srs.js';
+import { scheduleFrom, nextTime, sampleItem } from '../core/quiz.js';
 import { makeBackup } from '../core/backup.js';
 import { clock, fileStamp, plural } from '../core/util.js';
 import { log, errorText } from '../core/log.js';
 import { importFiles, exportCsv } from './words.js';
 import { linkWords } from '../core/importer.js';
+import { repliesPage, packsPage } from './messages.js';
 
 export function renderSettings(app, view) {
   const lib = app.lib;
@@ -21,6 +23,9 @@ export function renderSettings(app, view) {
   view.innerHTML = `<header class="big"><h1>Settings</h1></header>
     <div class="list">
       <button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Notification practice</div><div class="s">${s.quiz.on ? `On · every ${s.quiz.everyMin >= 60 ? `${s.quiz.everyMin / 60} h` : `${s.quiz.everyMin} min`}` : 'Off'}</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+      <button class="item" data-act="replies"><span class="ic">${icon('chat', 'sm')}</span><div class="grow"><div class="t">Your replies</div><div class="s">${plural(lib.replies().length, 'reply', 'replies')} to text-style messages</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+      <button class="item" data-act="packs"><span class="ic">${icon('file', 'sm')}</span><div class="grow"><div class="t">Prompt packs</div><div class="s">Messages written for your words</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+      <button class="item" data-act="widget"><span class="ic">${icon('widget', 'sm')}</span><div class="grow"><div class="t">Home-screen widget</div><div class="s">A card to flip without opening the app</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="capture"><span class="ic">${icon('lasso', 'sm')}</span><div class="grow"><div class="t">Circle to look up</div><div class="s">Circle a word in any app: a bubble or a volume button</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="voice"><span class="ic">${icon('speaker', 'sm')}</span><div class="grow"><div class="t">Voice</div><div class="s">Speed ${s.voice.rate.toFixed(2)}×</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="background"><span class="ic">${icon('battery', 'sm')}</span><div class="grow"><div class="t">Staying on</div><div class="s">Battery settings, and when Android stopped the app</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
@@ -29,7 +34,12 @@ export function renderSettings(app, view) {
     <div class="list">
       <div class="set"><div class="grow"><div class="t">New words a day</div><div class="s">In Practice sessions and notifications</div></div><select class="inline" data-key="newPerDay">${[0, 5, 10, 15, 20, 30, 50].map((n) => `<option ${s.newPerDay === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="set"><div class="grow"><div class="t">Cards per session</div></div><select class="inline" data-key="sessionSize">${[10, 20, 30, 50, 100].map((n) => `<option ${s.sessionSize === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      ${['meaning', 'say', 'ear'].map((m) => switchRow({ id: `modes.${m}`, title: MODE_LABEL[m], sub: { meaning: 'See the Spanish, know the meaning', say: 'See the meaning, say the Spanish', ear: 'Hear it, know the meaning' }[m], on: s.modes[m] })).join('')}
+      <div class="set"><div class="grow"><div class="t">Remember</div><div class="s">A word comes back when the chance you'd remember it falls to this. Higher: more reviews.</div></div><select class="inline" data-key="retention">${RETENTIONS.map((r) => `<option value="${r}" ${s.retention === r ? 'selected' : ''}>${Math.round(r * 100)}%</option>`).join('')}</select></div>
+      ${['meaning', 'say', 'ear', 'write'].map((m) => switchRow({ id: `modes.${m}`, title: MODE_LABEL[m], sub: { meaning: 'See the Spanish, know the meaning', say: 'See the meaning, say the Spanish', ear: 'Hear it, know the meaning', write: 'Hear it, type it' }[m], on: s.modes[m] })).join('')}
+      ${switchRow({ id: 'typeSay', title: 'Type “Say it” answers', sub: 'Checked as you go; a missing accent still counts', on: s.typeSay })}
+      ${switchRow({ id: 'needArticle', title: 'Nouns with el or la', sub: 'Typing la cuenta, not cuenta, practices the gender too', on: s.needArticle })}
+      ${switchRow({ id: 'dictation.sentences', title: 'Dictation: the whole example', sub: 'Hear the word’s example sentence, not just the word', on: s.dictation.sentences })}
+      ${switchRow({ id: 'spaceAlike', title: 'Space out look-alikes', sub: 'A new word waits while one it’s easy to mix up with is still being learned', on: s.spaceAlike })}
       ${switchRow({ id: 'voice.autoPlay', title: 'Read cards aloud', sub: 'Say the Spanish when a card shows', on: s.voice.autoPlay })}
     </div>
     <div class="section-title">Conjugation</div>
@@ -54,10 +64,13 @@ export function renderSettings(app, view) {
     if (!k) return;
     const v = e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value);
     lib.setSettings(nest(k, v));
-    if (k.startsWith('modes.') || k === 'newPerDay') app.syncQuiz?.();
+    if (k.startsWith('modes.') || ['newPerDay', 'needArticle', 'spaceAlike'].includes(k)) app.syncQuiz?.();
   });
   onAct(view, {
     notif: () => notificationsPage(app),
+    replies: () => repliesPage(app),
+    packs: () => packsPage(app),
+    widget: () => widgetPage(app),
     capture: () => capturePage(app),
     voice: () => voicePage(app),
     background: () => backgroundPage(app),
@@ -101,10 +114,13 @@ export function notificationsPage(app) {
       for (let m = 0; m < 24 * 60; m += 30) hours.push(m);
       const days = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
       const paused = q.pausedUntil > Date.now();
+      const st = q.styles || {};
+      const silent = q.on && q.sound && status && status.importance >= 0 && status.importance < 3;
       view.innerHTML = `
-        <div class="card"><p style="margin:0 0 10px">A question pops up like a text: <b>What does “pagar” mean?</b> Tap <b>Reveal</b> to see the word, an example and its conjugation, then <b>Got it</b> or <b>Missed</b>. No need to open the app.</p>
-          <label class="row"><span class="grow t">Notification practice</span><span class="switch"><input type="checkbox" data-key="quiz.on" ${q.on ? 'checked' : ''}><span></span></span></label>
+        <div class="card"><p style="margin:0 0 10px">Practice arrives in your notifications, answered right there: flip a card (<b>What does “pagar” mean?</b> Reveal, then Got it or Missed), type the Spanish into it, or reply to a text that uses one of your words. No need to open the app.</p>
+          <label class="row"><span class="grow t">Send me questions</span><span class="switch"><input type="checkbox" data-key="quiz.on" ${q.on ? 'checked' : ''}><span></span></span></label>
           ${status && status.permission === 'denied' ? `<div class="notice warn" style="margin-top:10px">${icon('warn')}<div class="grow small">Notifications are off for La Langua in Android's settings.<div class="btns"><button class="btn sm" data-act="perm">Turn them on</button></div></div></div>` : ''}
+          ${silent ? `<div class="notice warn" style="margin-top:10px">${icon('warn')}<div class="grow small">Android shows these silently (under <b>Silent</b>): no sound, no pop-up. Set <b>Practice questions</b> to <b>Default</b> or <b>Alerting</b> to change it.<div class="btns"><button class="btn sm" data-act="channel">Open the setting</button></div></div></div>` : ''}
           ${q.on ? `<div class="small muted" style="margin-top:8px">${paused ? `Paused until ${esc(new Date(q.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : next ? `Next one about ${esc(new Date(next).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>` : ''}
         </div>
         <div class="card ${q.on ? '' : 'faint'}"><h3>How often</h3><div class="chips">${[30, 60, 90, 120, 180, 240, 360].map((m) => `<button class="chip${q.everyMin === m ? ' on' : ''}" data-act="every" data-m="${m}">${m < 60 ? `${m} min` : `${m / 60} h`}</button>`).join('')}</div>
@@ -114,11 +130,15 @@ export function notificationsPage(app) {
           <h3>Words from</h3><select class="input" data-key="quiz.list" data-str="1">${lists.map((l) => `<option value="${esc(l.id)}" ${q.list === l.id ? 'selected' : ''}>${esc(l.name)}</option>`).join('')}</select>
           <h3>Questions</h3><div class="chips">${[['meaning', 'What does it mean?'], ['say', 'How do you say…?'], ['ear', 'By ear'], ['conj', 'Conjugation']].map(([k, t]) => `<button class="chip${q.types[k] ? ' on' : ''}" data-act="type" data-k="${k}">${t}</button>`).join('')}</div>
           <div class="small muted" style="margin-top:6px">Conjugation questions use the tenses and persons picked in Conjugate.</div>
+          <h3>How they come</h3><div class="chips">${STYLES.map(([k, t]) => `<button class="chip${st[k] ? ' on' : ''}" data-act="style" data-k="${k}">${t}</button>`).join('')}</div>
+          <div class="small muted" style="margin-top:6px">Card flip: Reveal, then Got it or Missed. Type the Spanish: “How do you say…?” questions get an answer box, checked right away. Question and answer, Comment and response: a text that uses one of your words; reply in Spanish. Replies aren’t graded; they’re kept in <b>Your replies</b>.</div>
+          <h3>Try one now</h3><div class="chips">${TRY.map(([k, t]) => `<button class="chip" data-act="try" data-k="${k}">${icon('bell', 'sm')} ${t}</button>`).join('')}</div>
         </div>
         <div class="list">
           ${switchRow({ id: 'quiz.includeNew', title: 'Include new words', sub: 'Meet words you just added, not only review', on: q.includeNew })}
           ${switchRow({ id: 'quiz.sound', title: 'Sound', sub: 'Off: they arrive silently', on: q.sound })}
           ${switchRow({ id: 'quiz.speakOnReveal', title: 'Read the answer aloud', sub: 'When you tap Reveal', on: q.speakOnReveal })}
+          ${switchRow({ id: 'quiz.showMeaning', title: 'Meaning with conjugation questions', sub: 'Off: the verb’s meaning shows only after Reveal', on: q.showMeaning })}
         </div>
         <div class="card"><h3>Pause</h3><div class="chips"><button class="chip" data-act="pause" data-h="1">1 hour</button><button class="chip" data-act="pause" data-h="3">3 hours</button><button class="chip" data-act="pause" data-h="tomorrow">Until tomorrow</button>${paused ? '<button class="chip on" data-act="resume">Resume now</button>' : ''}</div></div>
         <div class="btns"><button class="btn" data-act="test">${icon('bell', 'sm')} Send one now</button><button class="btn" data-act="sys">Android settings</button></div>
@@ -135,6 +155,8 @@ export function notificationsPage(app) {
     page.refresh = draw;
     draw();
     refreshStatus();
+    // back from Android's settings: the channel may make a sound now
+    app.afterResume = () => document.body.contains(view) && refreshStatus();
     const set = async (patch) => {
       lib.setSettings({ quiz: patch });
       draw();
@@ -168,6 +190,23 @@ export function notificationsPage(app) {
         if (!Object.values(t).some(Boolean)) return app.toast('Keep at least one kind of question');
         set({ types: t });
       },
+      style: (el) => {
+        const t = { ...lib.settings().quiz.styles };
+        t[el.dataset.k] = !t[el.dataset.k];
+        if (!Object.values(t).some(Boolean)) return app.toast('Keep at least one way');
+        set({ styles: t });
+      },
+      try: async (el) => {
+        const r = await app.platform.requestNotifications().catch(() => ({ granted: false }));
+        if (!r.granted) return app.toast('Allow notifications for La Langua first');
+        app.exampleCache = app.exampleCache || new Map();
+        const item = sampleItem(lib, app.lang, el.dataset.k);
+        if (!item) return app.toast('Add some words first');
+        const res = await app.platform.quizTry(item).catch((e) => ({ error: e.message }));
+        if (res?.error) app.toast(res.error);
+        else app.toast(res?.posted ? 'Sent. Check your notifications.' : 'Android didn’t show it: check the notification settings');
+      },
+      channel: () => app.platform.openQuizChannelSettings(),
       pause: (el) => {
         let until;
         if (el.dataset.h === 'tomorrow') {
@@ -191,6 +230,29 @@ export function notificationsPage(app) {
       sys: () => app.platform.openNotificationSettings(),
       perm: () => app.platform.openNotificationSettings(),
     });
+  });
+}
+
+const STYLES = [
+  ['flip', 'Card flip'],
+  ['type', 'Type the Spanish'],
+  ['question', 'Question and answer'],
+  ['comment', 'Comment and response'],
+];
+const TRY = [
+  ['flip', 'Card'],
+  ['type', 'Typed'],
+  ['question', 'Question'],
+  ['comment', 'Comment'],
+];
+
+// ---- the home-screen widget -----------------------------------------------------------------------
+
+function widgetPage(app) {
+  app.page('Home-screen widget', (view) => {
+    view.innerHTML = `<div class="card"><p style="margin:0">A practice card on your home screen: the question, then <b>Reveal</b>, then <b>Got it</b> or <b>Missed</b>, without opening the app. It asks from the same questions as notification practice (words from the list picked there), so it works with notifications on or off.</p></div>
+      <div class="card"><h3>Adding it</h3><ol class="small steps"><li>Touch and hold an empty spot on your home screen.</li><li>Tap <b>Widgets</b>, find <b>La Langua</b>, and drag <b>La Langua practice</b> where you want it.</li><li>Resize it by holding it and dragging its edges.</li></ol>
+        <p class="small muted">New questions come each time the app opens. “Say it” questions there are said out loud or in your head, not typed.</p></div>`;
   });
 }
 

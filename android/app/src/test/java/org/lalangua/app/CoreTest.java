@@ -134,6 +134,31 @@ public final class CoreTest {
         check(Lasso.isLoop(ellipse(0, 0, 100, 50, 24), 24, 200, 100, 1f), "an ellipse is a loop");
         check(!Lasso.isLoop(new float[] { 0, 0, 100, 10, 0, 20, 100, 30, 0, 40, 100, 50, 0, 60 }, 7, 100, 60, 1f), "a zigzag isn't");
 
+        // ---- answers typed into a notification: accents forgiven, nouns need their article
+        java.util.List<String> accept = java.util.Arrays.asList("la cuenta", "una cuenta");
+        java.util.List<String> bare = java.util.Arrays.asList("cuenta");
+        java.util.List<String> arts = java.util.Arrays.asList("el", "la", "los", "las", "un", "una", "unos", "unas");
+        check(Answer.check(" La cuenta. ", accept, bare, arts, true, "la cuenta").ok, "right, whatever the case and punctuation");
+        Answer.Result acc = Answer.check("el camion", java.util.Arrays.asList("el camión", "un camión"), java.util.Arrays.asList("camión"), arts, true, "el camión");
+        check(acc.ok && acc.accent && acc.expected.equals("el camión"), "a missing accent is right, with a note");
+        check("missing".equals(Answer.check("cuenta", accept, bare, arts, true, "la cuenta").article), "no article: add it");
+        check("wrong".equals(Answer.check("el cuenta", accept, bare, arts, true, "la cuenta").article), "the other article");
+        check(!Answer.check("la puerta", accept, bare, arts, true, "la cuenta").ok, "another word is wrong");
+        check(Answer.verdict(Answer.check("cuenta", accept, bare, arts, true, "la cuenta")).equals("Add the article: la cuenta"), "what the notification says");
+        check(Answer.check("¡pagué!", java.util.Arrays.asList("pagué"), java.util.Collections.emptyList(), arts, false, "pagué").ok, "a verb");
+
+        // ---- the text log keeps replies, tabs and line breaks and all, until the app has them
+        TextLog tl = new TextLog(new File(dir, "texts.tsv"));
+        tl.add(1000, "question", null, "w_1", "pagar", "msg:w_1:0", "p_1", "¿Ya pagaste\tla cuenta?", "Sí,\nya la pagué \\o/");
+        tl.add(2000, "type", Boolean.FALSE, "w_2", "", "w_2:say", "", "“bill” in Spanish?", "cuenta");
+        List<TextLog.Entry> te = tl.read();
+        check(te.size() == 2 && te.get(0).text.equals("Sí,\nya la pagué \\o/") && te.get(0).msg.equals("¿Ya pagaste\tla cuenta?") && te.get(0).ok == null, "a reply comes back as typed");
+        check(Boolean.FALSE.equals(te.get(1).ok) && te.get(1).style.equals("type"), "a typed answer, wrong");
+        tl.ack(te.get(0).seq);
+        check(tl.read().size() == 1, "ack removes what the app has");
+        tl.ack(te.get(1).seq);
+        check(tl.add(3000, "comment", null, "w", "x", "k", "", "m", "t").seq == te.get(1).seq + 1, "numbers keep growing after it's emptied");
+
         if (failures > 0) {
             System.out.println(failures + " failed");
             System.exit(1);

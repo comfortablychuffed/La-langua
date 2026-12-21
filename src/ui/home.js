@@ -1,13 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Home: what's due, one button to practice, the other ways to practice, notification practice
-// at a glance, words you keep looking up, and a warning when Android stopped the app.
+// at a glance (and a warning when Android shows it silently), how many of the most used words
+// you know, words that need a reminder, words you keep looking up, and a warning when Android
+// stopped the app.
 
 import { esc, icon, onAct } from './dom.js';
 import { wordRow } from './parts.js';
 import { buildSession } from '../core/practice.js';
 import { nextTime, scheduleFrom } from '../core/quiz.js';
 import { clock, plural } from '../core/util.js';
+import { coverage } from '../core/coverage.js';
+import { topWords, coveragePage } from './coverage.js';
+import { hookSheet } from './practice.js';
 
 export function renderHome(app, view) {
   const lib = app.lib;
@@ -42,6 +47,7 @@ export function renderHome(app, view) {
     .filter((r) => r.count >= 3 && !r.added && r.lemmaId != null && !lib.wordsForLemma(r.lemmaId).length)
     .slice(0, 4);
   const recent = lib.words().slice(0, 5);
+  const hooks = lib.wordsNeedingHooks();
   view.innerHTML = `<header class="big"><h1>La <span>Langua</span></h1><span class="pill accent">${esc(app.lang.nativeName)}</span></header>
     ${killNotice(app)}
     ${hero}
@@ -50,8 +56,11 @@ export function renderHome(app, view) {
       <button class="tile" data-act="listen"><span class="ic">${icon('headphones')}</span><span class="t">Listen</span><span class="s">Hands free, screen off</span></button>
       <button class="tile" data-act="drill"><span class="ic">${icon('pen')}</span><span class="t">Conjugate</span><span class="s">Tenses and persons you pick</span></button>
       <button class="tile" data-act="ear"><span class="ic">${icon('ear')}</span><span class="t">By ear</span><span class="s">Hear it, know it</span></button>
+      <button class="tile" data-act="write"><span class="ic">${icon('keyboard')}</span><span class="t">Dictation</span><span class="s">Hear it, type it</span></button>
+      <button class="tile" data-act="coverage"><span class="ic">${icon('chart')}</span><span class="t">Coverage</span><span class="s" id="covtile">Of the most used words</span></button>
     </div>
-    ${notif ? `<div class="list">${notif}</div>` : ''}
+    ${notif ? `<div class="list" id="notifrow">${notif}</div>` : ''}
+    ${hooks.length ? `<div class="notice info">${icon('bulb')}<div class="grow"><b>${plural(hooks.length, 'word keeps', 'words keep')} slipping</b><div class="small">A reminder of your own helps: ${esc(hooks.slice(0, 3).map((w) => w.text).join(', '))}${hooks.length > 3 ? '…' : ''}</div><div class="btns"><button class="btn sm primary" data-act="hook" data-id="${esc(hooks[0].id)}">Write one</button></div></div></div>` : ''}
     ${keepLooking.length ? `<div class="section-title">You keep looking these up</div><div class="list">${keepLooking.map((r) => `<button class="item" data-act="look" data-text="${esc(r.text)}"><div class="grow"><div class="t">${esc(r.lemma || r.text)}</div><div class="s ellipsis">${esc(r.meaning || '')}</div></div><span class="pill warn">${r.count}×</span></button>`).join('')}</div>` : ''}
     ${recent.length ? `<div class="section-title">Recently added</div><div class="list">${recent.map((w) => wordRow(lib, w)).join('')}</div>` : ''}`;
   onAct(view, {
@@ -65,6 +74,13 @@ export function renderHome(app, view) {
       if (!ids.length) return app.toast('Add some words first');
       app.screens.practice(app, { cardIds: ids, title: 'By ear' });
     },
+    write: () => {
+      const ids = buildSession(lib, { kind: 'write' });
+      if (!ids.length) return app.toast('Add some words first');
+      app.screens.practice(app, { cardIds: ids, title: 'Dictation' });
+    },
+    coverage: () => coveragePage(app),
+    hook: (el) => hookSheet(app, el.dataset.id, () => app.refresh()),
     notif: () => app.screens.notifications(app),
     import: () => app.screens.importFiles(app),
     look: async (el) => (await import('./lookup.js')).openLookup(app, el.dataset.text),
@@ -77,6 +93,28 @@ export function renderHome(app, view) {
       app.refresh();
     },
   });
+  fillHome(app, view);
+}
+
+/** Filled in once the dictionary answers: the coverage tile, and a silent-notification warning. */
+async function fillHome(app, view) {
+  try {
+    const top = await topWords(app);
+    const c = coverage(app.lib, app.lang, top, { tiers: [1000] });
+    const el = view.querySelector('#covtile');
+    if (el && c.tiers[0]) el.textContent = `${Math.round((c.tiers[0].known / c.tiers[0].n) * 100)}% of the top 1,000`;
+  } catch {
+    // the tile keeps its words
+  }
+  const s = app.lib.settings();
+  if (!s.quiz.on || !s.quiz.sound) return;
+  try {
+    const st = await app.platform.quizStatus();
+    const row = view.querySelector('#notifrow .s');
+    if (row && st.importance >= 0 && st.importance < 3) row.innerHTML = `<span style="color:var(--warn)">${icon('warn', 'sm')} Android shows them silently: tap to fix</span>`;
+  } catch {
+    // no status: nothing to say
+  }
 }
 
 export function startSession(app, { kind = 'mixed', listId = 'all', title = 'Practice' } = {}) {

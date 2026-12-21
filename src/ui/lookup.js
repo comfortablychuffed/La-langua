@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Looking words up: the Look up tab (search, recent look-ups, text in pictures) and the word
-// card: meaning, the base word and the form's tense and person, examples, conjugation, family,
-// how common it is, how often you've looked it up. Then Add, Add to a list, or Skip.
-// The same card runs in the popup over other apps (popup.js).
+// Looking words up: the Look up tab (search in Spanish or English, recent look-ups, text in
+// pictures) and the word card: meaning, the base word and the form's tense and person, examples,
+// conjugation, family, how common it is, how often you've looked it up; a phrase also word for
+// word. Then Add, Add to a list, or Skip. Looking up a word you already have, from outside the
+// app, counts as a miss for it (with Undo). The same card runs in the popup over other apps.
 
 import { esc, icon, onAct, debounce } from './dom.js';
 import { bandPill, exampleBlock, senseList, conjTable, familyBlock, personsFor, emptyState } from './parts.js';
@@ -12,13 +13,14 @@ import { FOUND } from '../core/library.js';
 import { buildSession } from '../core/practice.js';
 import { log, errorText } from '../core/log.js';
 import { relTime } from '../core/util.js';
+import { literalGloss } from '../core/gloss.js';
 
 // ---- the tab -------------------------------------------------------------------------------------
 
 export function renderLookupTab(app, view) {
   const recent = app.lib.recentLookups(30);
   view.innerHTML = `<header class="big"><h1>Look up</h1></header>
-    <div class="search"><input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A word or phrase in Spanish">
+    <div class="search"><input id="q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Spanish or English">
       <button class="iconbtn" data-act="paste" aria-label="Paste">${icon('clipboard')}</button>
       <button class="iconbtn accent" data-act="picture" aria-label="From a picture">${icon('camera')}</button></div>
     <div id="sugg"></div>
@@ -33,11 +35,12 @@ export function renderLookupTab(app, view) {
       return;
     }
     try {
-      const list = /\s/.test(text) ? [] : await app.dict.suggest(text, 6);
+      const [list, eng] = await Promise.all([/\s/.test(text) ? [] : app.dict.suggest(text, 6), looksEnglish(text) ? app.dict.reverse(text, { limit: 4 }) : null]);
+      if (q.value.trim() !== text) return; // typed on meanwhile
       sugg.innerHTML = `<div class="list"><button class="item" data-act="go" data-text="${esc(text)}"><span class="ic">${icon('search', 'sm')}</span><div class="grow"><div class="t">Look up “${esc(text)}”</div><div class="s">any form: dijeron, hinchas, dámelo</div></div></button>${list
         .filter((l) => l.word !== text)
         .map((l) => `<button class="item" data-act="go" data-text="${esc(l.word)}"><div class="grow"><div class="t">${esc(l.word)}</div><div class="s ellipsis">${esc(l.meaning)}</div></div>${bandPill(l.band)}</button>`)
-        .join('')}</div>`;
+        .join('')}</div>${eng?.length ? englishList(app, text, eng, true) : ''}`;
     } catch (e) {
       log.warn('dict', errorText(e));
     }
@@ -51,7 +54,8 @@ export function renderLookupTab(app, view) {
   });
   onAct(view, {
     go: (el) => openLookup(app, el.dataset.text, { source: 'typed' }),
-    recent: (el) => openLookup(app, el.dataset.text, { source: 'typed' }),
+    english: (el) => openEnglish(app, el.dataset.text),
+    recent: (el) => openLookup(app, el.dataset.text, { source: 'recent' }),
     paste: async () => {
       const t = await app.platform.clipboard().catch(() => '');
       if (t) {
@@ -60,6 +64,40 @@ export function renderLookupTab(app, view) {
       } else app.toast('Nothing to paste');
     },
     picture: () => pictureSheet(app),
+  });
+}
+
+/** Could be English: plain letters, a few words. */
+function looksEnglish(text) {
+  return /^[a-z' -]+$/i.test(text) && text.trim().split(/\s+/).length <= 4;
+}
+
+/** Spanish words for an English one: [{lemma, gloss, q}] as rows; more: a "more" row at the end. */
+function englishList(app, text, rows, more = false) {
+  const L = app.lang;
+  return `<div class="section-title">${icon('swap', 'sm')} In English: “${esc(text)}”</div><div class="list">${rows
+    .map((r) => {
+      const art = r.lemma.pos === 'noun' ? L.article(r.lemma.g, r.lemma.word) : '';
+      return `<button class="item" data-act="go" data-text="${esc(r.lemma.word)}"><div class="grow"><div class="t">${art ? `<span class="muted" style="font-weight:400">${esc(art)} </span>` : ''}${esc(r.lemma.word)} <small class="muted">${esc(L.POS_LABEL[r.lemma.pos] || r.lemma.pos)}</small></div><div class="s ellipsis">${esc(r.gloss)}${r.q ? ` · ${esc(r.q)}` : ''}</div></div>${bandPill(r.lemma.band)}</button>`;
+    })
+    .join('')}${more ? `<button class="item" data-act="english" data-text="${esc(text)}"><span class="ic">${icon('swap', 'sm')}</span><div class="grow"><div class="t">More for “${esc(text)}”</div></div><span class="chev">${icon('chev', 'sm')}</span></button>` : ''}</div>`;
+}
+
+/** English to Spanish: every match for an English word, best first. */
+export function openEnglish(app, text) {
+  app.page(`English: ${text}`, async (view) => {
+    view.innerHTML = '<div class="empty">Looking…</div>';
+    let rows = [];
+    try {
+      await app.dictReady;
+      rows = (await app.dict.reverse(text, { limit: 30 })) || [];
+    } catch (e) {
+      log.warn('dict', errorText(e));
+    }
+    view.innerHTML = rows.length
+      ? `<p class="small muted" style="margin-top:0">Best matches first: the main meaning of a common word ranks higher. Mexican and Latin American words come before other regions'.</p>${englishList(app, text, rows)}`
+      : emptyState('search', `No Spanish words found for “${esc(text)}”.`);
+    onAct(view, { go: (el) => openLookup(app, el.dataset.text, { source: 'typed' }) });
   });
 }
 
@@ -135,6 +173,7 @@ export class WordCard {
 
   async load(text, { push = false } = {}) {
     if (push && this.res) this.history.push({ res: this.res, sel: this.sel });
+    this.pushed = push;
     // a newer look-up (the text was edited meanwhile) wins over this one
     const seq = (this.seq = (this.seq || 0) + 1);
     this.host.innerHTML = `<div class="empty">Looking up “${esc(text)}”…</div>`;
@@ -173,6 +212,51 @@ export class WordCard {
     if (!this.noted.has(key) && this.sel === 0) {
       this.noted.add(key);
       this.app.lib.noteLookup({ folded: this.res.folded, text: this.res.text, lemma: r.lemma.word, lemmaId: r.lemma.id, meaning: r.lemma.meaning }, 'looked');
+      // a word you have, met and looked up again: it didn't come back, so it counts as a miss
+      if (!this.pushed && !['library', 'recent'].includes(this.opts.source)) this.countMiss(r.lemma.id);
+    }
+  }
+
+  countMiss(lemmaId) {
+    const app = this.app;
+    const miss = app.lib.countLookupMiss(lemmaId, app.lang.fold);
+    if (!miss) return;
+    app.toast(`You have “${miss.word.text}”: counted as a miss, so it comes back soon`, 6000, {
+      action: 'Undo',
+      onAction: () => {
+        app.lib.undoAnswer(miss.info);
+        app.toast('Not counted');
+      },
+    });
+  }
+
+  /** A phrase or sentence, word for word (filled in when it's ready). */
+  async fillLiteral() {
+    const el = this.host.querySelector('#lit');
+    if (!el || !this.res) return;
+    const app = this.app;
+    try {
+      app.glossCache = app.glossCache || new Map();
+      const own = (id) => app.lib.wordsForLemma(id, app.lang.fold)[0]?.meaning || '';
+      const g = await literalGloss(app.dict, app.lang, this.res.text, { cache: app.glossCache, own });
+      this.literal = g.line;
+      if (!this.host.contains(el)) return;
+      el.innerHTML = `<h3>Word by word</h3>${interlinear(g)}<div class="literal"><span class="muted">Literally:</span> ${esc(g.line)}</div>`;
+    } catch (e) {
+      log.warn('gloss', errorText(e));
+      el.remove();
+    }
+  }
+
+  /** Not found in Spanish: maybe it's English. */
+  async fillEnglish() {
+    const el = this.host.querySelector('#eng');
+    if (!el || !this.res || !looksEnglish(this.res.text)) return;
+    try {
+      const rows = await this.app.dict.reverse(this.res.text, { limit: 5 });
+      if (rows?.length && this.host.contains(el)) el.innerHTML = englishList(this.app, this.res.text, rows, true);
+    } catch (e) {
+      log.warn('dict', errorText(e));
     }
   }
 
@@ -186,9 +270,13 @@ export class WordCard {
     if (!r) {
       this.host.innerHTML = `${back}<div class="card"><div class="word-head"><div class="w grow">${esc(res.text)}</div><button class="iconbtn accent" data-act="say" data-text="${esc(res.text)}">${icon('speaker')}</button></div>
         <p class="muted">${res.phrase ? 'Not in the dictionary as a phrase.' : 'Not in the dictionary.'} You can still keep it with your own meaning.</p>
-        ${res.phrase ? this.wordChips(res.words) : ''}</div>`;
+        ${res.phrase ? this.wordChips(res.words) : ''}</div>
+        ${res.phrase && res.words?.length > 1 ? '<div class="card" id="lit"><h3>Word by word</h3><div class="muted small">Reading it word for word…</div></div>' : ''}
+        <div id="eng"></div>`;
       this.actions(`<div class="btns"><button class="btn" data-act="skip">Skip</button><button class="btn primary" data-act="keep">${icon('plus')} Keep it</button></div>`);
       this.wire();
+      this.fillLiteral();
+      this.fillEnglish();
       return;
     }
     let e = this.entries.get(r.lemma.id) || { ...r.lemma, examples: [], family: null };
@@ -201,7 +289,7 @@ export class WordCard {
             .join('')}</div>`
         : '';
     const isForm = r.kind !== 'word' && r.kind !== 'phrase' && L.fold(r.form || res.text) !== L.fold(r.lemma.word);
-    const art = r.lemma.pos === 'noun' ? L.article(r.lemma.g) : '';
+    const art = r.lemma.pos === 'noun' ? L.article(r.lemma.g, r.lemma.word) : '';
     let note = '';
     if (r.kind === 'verb' && r.slots?.length) {
       const clit = r.clitics?.length ? ` + ${r.clitics.join(' + ')}` : '';
@@ -229,7 +317,7 @@ export class WordCard {
         ${examples ? `<h3>Examples</h3>${examples}` : ''}
         ${res.phrase && res.words?.length > 1 ? `<h3>Each word</h3>${this.wordChips(res.words)}` : ''}
         ${ety}
-      </div>${conj}${fam}`;
+      </div>${res.phrase && res.words?.length > 1 ? '<div class="card" id="lit"><h3>Word by word</h3><div class="muted small">Reading it word for word…</div></div>' : ''}${conj}${fam}`;
     if (kept.length) {
       const lists = [...new Set(kept.flatMap((w) => w.lists))].map((id) => app.lib.list(id)?.name).filter(Boolean);
       this.actions(`<div class="in-lib">${icon('check')}<span class="ellipsis">In your words${lists.length ? ` · ${esc(lists.join(', '))}` : ''}</span></div>
@@ -238,6 +326,7 @@ export class WordCard {
       this.actions(`<div class="btns"><button class="btn" data-act="skip">Skip</button><button class="btn outline" data-act="addTo" aria-label="Add to a list">${icon('layers')}</button><button class="btn primary" data-act="add" style="flex:2">${icon('plus')} Add</button></div>`);
     }
     this.wire();
+    if (res.phrase && res.words?.length > 1) this.fillLiteral();
   }
 
   wordChips(words) {
@@ -349,6 +438,7 @@ export class WordCard {
     app.sheet('Keep it', (el, close) => {
       el.innerHTML = `<label class="field"><span>Spanish</span><input class="input" id="t" value="${esc(text)}"></label>
         <label class="field"><span>Meaning</span><input class="input" id="m" placeholder="What it means"></label>
+        ${/\s/.test(text) ? `<label class="field"><span>Literally</span><input class="input" id="l" value="${esc(this.literal || '')}" placeholder="Word for word"></label>` : ''}
         <label class="field"><span>Notes</span><input class="input" id="n" value="${esc(this.opts.context || '')}"></label>
         <div class="btns"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="ok">Add to Found words</button></div>`;
       setTimeout(() => el.querySelector('#m').focus(), 60);
@@ -358,7 +448,7 @@ export class WordCard {
           const t = el.querySelector('#t').value.trim();
           if (!t) return;
           close();
-          const f = phraseFields(t, el.querySelector('#m').value, { source: this.opts.source, context: this.opts.context });
+          const f = phraseFields(t, el.querySelector('#m').value, { source: this.opts.source, context: this.opts.context, literal: el.querySelector('#l')?.value || '' });
           f.notes = el.querySelector('#n').value.trim();
           if (!/\s/.test(t)) f.pos = '';
           const w = app.lib.addWord(f, [FOUND]);
@@ -404,4 +494,12 @@ export class WordCard {
 export function practiceList(app, listId) {
   const ids = buildSession(app.lib, { listId, kind: 'mixed' });
   app.screens.practice(app, { cardIds: ids, title: 'Practice' });
+}
+
+/** Each word over its reading: the Spanish on top, the English under it. */
+export function interlinear(g) {
+  return `<div class="interlinear">${g.tokens
+    .filter((t) => t.kind !== 'punct')
+    .map((t) => `<span class="il${t.joined ? ' joined' : ''}"><span class="es">${esc(t.text)}</span><span class="en">${esc(t.joined ? '·' : t.gloss || '·')}</span></span>`)
+    .join('')}</div>`;
 }

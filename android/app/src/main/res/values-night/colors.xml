@@ -1,4 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="window_background">#141311</color>
+    <color name="widget_card">#1E1C19</color>
+    <color name="widget_soft">#282521</color>
+    <color name="widget_ink">#F2EEE7</color>
+    <color name="widget_muted">#A8A196</color>
+    <color name="widget_accent">#EC7A53</color>
+    <color name="widget_good">#5CC28A</color>
+    <color name="widget_good_soft">#1B3326</color>
+    <color name="widget_bad">#F07163</color>
+    <color name="widget_bad_soft">#3C1F1B</color>
 </resources>

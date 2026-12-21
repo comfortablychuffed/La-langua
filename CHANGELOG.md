@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.3.0
+
+- **Word by word.** Select a whole sentence or a phrase and La Langua reads it literally under
+  each word: "Tengo 5 años" is *I have 5 years*, "Pagué la cuenta" is *I paid the bill*. Verbs
+  get their person and tense in English (tengo: I have; pagará: will pay), plurals stay plural,
+  and the little words are read by their neighbors ("la" before a verb is *her*). Where you keep
+  a word, your own meaning is used. Keeping a phrase fills in its literal reading.
+- **English to Spanish.** Type an English word in Look up ("ceiling", "to cook") and the Spanish
+  words for it show up, best first: the main meaning of a common word ranks higher, and Mexican
+  and Latin American words come before other regions'. Then look one up and add it.
+- **Text-style practice in notifications.** A message arrives like a text that uses one of your
+  words ("¿Ya pagaste la cuenta?") and you reply in Spanish right in the notification. As a
+  question to answer or a comment to respond to; each can be switched on or off, next to the
+  card flip. Replies aren't graded: they're kept in Settings → Your replies, to export as a CSV
+  (date, word, message shown, your reply) or delete.
+- **Prompt packs.** Messages written for your words (for example by Claude, from a list you
+  export) make the texts sound like a real conversation: import a CSV with word, style and
+  message. Without one, they come from the dictionary's example sentences and everyday templates.
+- **Type the Spanish.** "Say it" cards can be answered by typing, in the app and in a
+  notification: a missing accent still counts (with a note); nouns need their article (la
+  cuenta), so the gender gets practiced too; one or two letters off says "close". Typing one of
+  your other words (presumir for suponer) marks the two as a **mix-up**: they come up side by
+  side from then on, and each card says what not to confuse it with.
+- **Dictation.** Hear a word (or its example sentence) and type it, checked word by word. From
+  Home, a list, or as a card type in Settings.
+- **The answer stays hidden until Reveal.** Conjugation questions no longer show the verb's
+  meaning before you answer (Settings can bring it back).
+- **Smarter scheduling (FSRS).** Reviews are timed by FSRS, the scheduler Anki uses: about the
+  same memory with fewer reviews. Pick how well to remember (80 to 95%) in Settings. Your
+  progress carries over.
+- **Looking up a word you have counts as a miss** (once a day, with Undo): if you had to look it
+  up, it didn't come back when you needed it. Words looked up three or more times get their own
+  list.
+- **Look-alikes are spaced out.** A new word waits while a word it's easy to mix up with (same
+  family, a shared meaning, mixed up before) is still being learned.
+- **Coverage.** How many of the 1,000, 3,000 and 5,000 most used words you know, and the most
+  used ones you don't have yet, to add or mark known.
+- **Reminders for words that keep slipping.** When a word starts to struggle, La Langua asks for
+  a reminder of your own, shown each time you reveal it.
+- **Home-screen widget.** A practice card on your home screen: tap to reveal, then Got it or
+  Missed, without opening the app.
+- **Silent notifications are pointed out.** When Android shows practice questions silently (no
+  sound, no pop-up), Home and Settings say so, with a button to Android's setting.
+- "El agua", "el hambre": feminine words starting with a stressed a now show el.
+
 ## 0.2.0
 
 - **Circle to look up.** Circle a word in any app, even where you can't select text (Reddit,

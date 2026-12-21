@@ -17,7 +17,7 @@ import { runPractice } from './ui/practice.js';
 import { drillSetup } from './ui/drill.js';
 import { listenScreen } from './ui/listen.js';
 import { renderPopup } from './ui/popup.js';
-import { buildQueue, applyJournal, scheduleFrom } from './core/quiz.js';
+import { buildQueue, applyJournal, applyTexts, scheduleFrom } from './core/quiz.js';
 import { log, setLogSink, errorText } from './core/log.js';
 import { debounce } from './ui/dom.js';
 
@@ -113,6 +113,7 @@ async function main() {
   await app.syncQuiz();
   await checkStops(app);
   if (app.tabName === 'home' && !app.pages.length) app.refresh();
+  backfillFamilies(app);
 }
 
 /** Opens what a notification or the popup asked for: word:<id>, practice:<id>, lookup:<text>. */
@@ -136,6 +137,12 @@ async function syncQuiz(app) {
     await platform.quizAck(r.last);
     if (r.applied) log.info('quiz', `${r.applied} answers from notifications`);
   }
+  const texts = await platform.quizTexts();
+  if (texts.length) {
+    const r = applyTexts(lib, lang, texts);
+    await platform.quizTextsAck(r.last);
+    if (r.applied) log.info('quiz', `${r.applied} replies and typed answers from notifications`);
+  }
   const s = lib.settings();
   let verbs = [];
   if (s.quiz.on && s.quiz.types.conj && s.drill.source === 'top') {
@@ -146,9 +153,50 @@ async function syncQuiz(app) {
       log.warn('quiz', errorText(e));
     }
   }
-  const items = s.quiz.on ? buildQueue(lib, lang, { verbs }) : [];
+  // the queue is kept even with notification practice off: the home-screen widget asks from it
+  const examples = await textExamples(app);
+  const items = buildQueue(lib, lang, { verbs, examples });
   const r = await platform.quizSync(items, scheduleFrom(s));
   return r;
+}
+
+/**
+ * More example sentences for the text-style messages (the dictionary keeps up to three for a
+ * word; a word keeps one): for words without a prompt pack, remembered while the app runs.
+ */
+async function textExamples(app) {
+  const { lib, dict, lang } = app;
+  const out = new Map();
+  const st = lib.settings().quiz.styles || {};
+  if (!st.question && !st.comment) return out;
+  app.exampleCache = app.exampleCache || new Map();
+  try {
+    await app.dictReady;
+    const index = lib.promptIndex();
+    const words = lib.listWords(lib.settings().quiz.list || 'all').filter((w) => w.lemmaId != null && !lib.promptsFor(w, lang.fold, index).length).slice(0, 40);
+    for (const w of words) {
+      if (!app.exampleCache.has(w.lemmaId)) app.exampleCache.set(w.lemmaId, await dict.examples(w.lemmaId, 3));
+      out.set(w.id, app.exampleCache.get(w.lemmaId));
+    }
+  } catch (e) {
+    log.warn('quiz', `examples: ${errorText(e)}`);
+  }
+  return out;
+}
+
+/** Word families for words kept before 0.3.0, so look-alikes can be spaced out. */
+async function backfillFamilies(app) {
+  const { lib, dict } = app;
+  const need = lib.wordsNeedingFamily();
+  if (!need.length) return;
+  try {
+    await app.dictReady;
+    const fams = await dict.families(need.map((w) => w.lemmaId));
+    for (const w of need) lib.setFamily(w.id, fams.get(w.lemmaId) || []);
+    log.info('app', `word families for ${need.length} words`);
+  } catch (e) {
+    log.warn('app', `families: ${errorText(e)}`);
+  }
 }
 
 /**

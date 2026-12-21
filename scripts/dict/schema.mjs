@@ -6,6 +6,8 @@
 //   sentence  example sentences (Spanish, English, Tatoeba number)
 //   example   which sentences show which word, and the form used there
 //   freq      for forms that belong to several words: how often each one is meant
+//   en        English words of the meanings -> the words they belong to (English to Spanish;
+//             src/core/english-index.js makes the rows)
 //   meta      version, sources, credits
 
 export const SCHEMA = `
@@ -26,5 +28,6 @@ export const SCHEMA = `
   CREATE TABLE sentence(id INTEGER PRIMARY KEY, es TEXT NOT NULL, en TEXT NOT NULL, tid INTEGER);
   CREATE TABLE example(lemma INTEGER NOT NULL, sentence INTEGER NOT NULL, form TEXT, ord INTEGER, PRIMARY KEY(lemma, sentence)) WITHOUT ROWID;
   CREATE TABLE freq(norm TEXT NOT NULL, lemma INTEGER NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(norm, lemma)) WITHOUT ROWID;
+  CREATE TABLE en(term TEXT NOT NULL, lemma INTEGER NOT NULL, s INTEGER NOT NULL, k INTEGER NOT NULL, PRIMARY KEY(term, lemma, s, k)) WITHOUT ROWID;
 `;
 export const INDEXES = 'CREATE INDEX lemma_norm ON lemma(norm);';
