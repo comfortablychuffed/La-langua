@@ -253,9 +253,9 @@ reply_in_notification() {  # $1: button text, $2: text to type (spaces as %s), $
 adb shell am start -W -n $PKG/.MainActivity
 sleep 4
 tap_text '^Back$' && sleep 2
-if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practice$' && sleep 3; then
+if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practice' && sleep 3; then
   # the switch at the top of the page (notifications were allowed at install)
-  tap_text '^Send me questions$'
+  tap_text '^Send me questions'
   sleep 3
   shot 15-notification-settings
   for _ in 1 2 3 4; do
@@ -292,7 +292,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   adb shell am start -W -n $PKG/.MainActivity
   sleep 5
   tap_text '^Back$' && sleep 2
-  if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Your replies$' && sleep 3; then
+  if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Your replies' && sleep 3; then
     dump
     shot 18-your-replies
     if texts | grep -qi 'ya la pague ayer'; then note "Your replies shows the reply"; else warn "Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"; fi
