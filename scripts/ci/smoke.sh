@@ -4,12 +4,14 @@
 # Runs the release APK on an Android emulator in CI and tries what can't be tested off a phone:
 # the app starts (with no internet permission), the look-up popup from a text selection, and
 # Circle to look up: the bubble, the frozen screen, a circle drawn around a word, the popup with
-# what was circled, Add; then holding the volume button; then practice in notifications: tapping
-# one opens its question and leaves it there, a text-style message marked Weird and another
-# answered in the notification, an answer typed into one, and the replies back in the app; that
-# the home-screen widget is offered; scanning a QR code (a photo with the camera app, and a
-# picture of a code); and the link to Offline Translator, the real one, after refusing a copy
-# signed by someone else. It reports what it saw: notes on the run's page, and in the run's log La Langua's own log, Android's crash log and screenshots
+# what was circled, Add; then holding the volume button; scanning a QR code (a photo with the
+# camera app, and a picture of a code); practice in notifications: tapping one opens its question
+# and leaves it there, a text-style message marked Weird and another answered in the notification,
+# an answer typed into one, and the replies back in the app; that the home-screen widget is
+# offered; and the link to Offline Translator, the real one, after refusing a copy signed by
+# someone else (older emulator images can't run its translating part; the workflow's "translator"
+# job does that on Android 16). It reports what it saw: notes on the run's page, and in the run's
+# log La Langua's own log, Android's crash log and screenshots
 # (base64 JPEGs between "=====SHOT name=====" and "=====END=====").
 # It never fails the run: an emulator isn't a phone, so it informs, it doesn't block a release.
 #   bash scripts/ci/smoke.sh path/to/app.apk [picture of a QR code] [folder from translator.py] [translator]
