@@ -454,8 +454,8 @@ test('texts: real sentences first, the style with one, and Weird ones never agai
     [pedir.id, [{ es: '¿Qué vas a pedir tú?', en: 'What are you going to have?', q: true }, { es: 'Esto no es lo que pedí.', en: "This isn't what I asked for.", q: false }]],
     [apodo.id, [{ es: 'Tu apodo te va perfecto.', en: 'Your nickname fits you perfectly.', q: false }]],
   ]);
-  const get = (styles, w = L.words()) => textItems(L, es, w, styles, { texts, rnd: () => 0.2 });
-  const all = get(['question', 'comment']);
+  const get = (styles, w = L.words(), count = w.length) => textItems(L, es, w, styles, { texts, count, rnd: () => 0.2 });
+  const all = get(['question', 'comment'], L.words(), 3);
   assert.equal(all.length, 3);
   // no question for apodo: its comment, not a made-up question
   assert.deepEqual(
@@ -463,6 +463,9 @@ test('texts: real sentences first, the style with one, and Weird ones never agai
     [['comment', 'Tu apodo te va perfecto.']],
   );
   assert.match(all.find((x) => x.word === tuv.id).msg, /«tuv-»/);
+  // few words, room for more: another of a word's sentences, never the same one twice
+  const more = get(['question', 'comment'], [L.word(pedir.id), L.word(apodo.id)], 10).map((x) => x.msg);
+  assert.deepEqual(more.slice().sort(), ['Esto no es lo que pedí.', 'Tu apodo te va perfecto.', '¿Qué vas a pedir tú?']);
   // Weird, from the notification: that text is gone, the word's other one is used
   applyTexts(L, es, [{ seq: 1, style: 'weird', word: pedir.id, target: 'pedir', msg: '¿Qué vas a pedir tú?', at: L.now() }]);
   assert.deepEqual(L.weirdTexts().map((t) => t.text), ['¿Qué vas a pedir tú?']);

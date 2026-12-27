@@ -78,13 +78,14 @@ export function repliesCsv(replies) {
  * A message for a word in a style (question / comment): {text, promptId, from, english,
  * source: pack | text | template}, or null when nothing fits. prompts: the word's prompt-pack
  * rows; texts: real sentences for it [{es, en, q (a question)}]; lib: to leave out the ones
- * marked weird and take turns between the rest; template: false leaves the phrases out.
+ * marked weird and take turns between the rest; template: false leaves the phrases out; skip: a
+ * Set of messages already picked.
  */
-export function messageFor(lang, word, style, { prompts = [], texts = [], lib = null, template = true, rnd = Math.random } = {}) {
+export function messageFor(lang, word, style, { prompts = [], texts = [], lib = null, template = true, skip = null, rnd = Math.random } = {}) {
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   // not the weird ones; of the rest, one of those answered least often
   const choose = (list, textOf, usedOf = () => 0) => {
-    const ok = list.map((x) => ({ x, r: lib?.textRecord(textOf(x)) || null })).filter((o) => !o.r?.weird);
+    const ok = list.map((x) => ({ x, r: lib?.textRecord(textOf(x)) || null })).filter((o) => !o.r?.weird && !skip?.has(textOf(o.x)));
     if (!ok.length) return null;
     const used = ok.map((o) => Math.max(usedOf(o.x), o.r?.used || 0));
     const least = Math.min(...used);

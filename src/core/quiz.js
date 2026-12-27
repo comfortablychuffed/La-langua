@@ -125,8 +125,9 @@ export function textWords(lib, words, { count = Infinity, now = lib.now(), rnd =
  * Text-style messages for words: [{style: question|comment, from, msg, target, word, ...}].
  * Words you've practiced come first (due ones first), so the texts use words you've met. Each
  * word gets a pack message or a real sentence in the style whose turn it is, else in the other
- * style that's on; the everyday phrases ("Te reto a usar «pedir» en una frase") only fill in,
- * at most one text in four, unless there's nothing else. texts: Map(wordId -> [{es, en, q}]).
+ * style that's on; with few words, a word gets another of its sentences. The everyday phrases
+ * ("Te reto a usar «pedir» en una frase") only fill in, at most one text in four, unless there's
+ * nothing else. texts: Map(wordId -> [{es, en, q}]).
  */
 export function textItems(lib, lang, words, styles, { count = 20, rnd = Math.random, texts = new Map(), now = lib.now() } = {}) {
   if (!styles.length || !words.length) return [];
@@ -134,19 +135,29 @@ export function textItems(lib, lang, words, styles, { count = 20, rnd = Math.ran
   const packOf = (w) => lib.promptsFor(w, lang.fold, index);
   const out = [];
   const bare = []; // words with nothing real to say
-  for (const w of textWords(lib, words, { now, rnd, has: (x) => texts.get(x.id)?.length || packOf(x).length })) {
-    if (out.length >= count) break;
-    const first = styles[out.length % styles.length];
-    const order = [first, ...styles.filter((s) => s !== first)];
-    const opts = { prompts: packOf(w), texts: texts.get(w.id) || [], lib, rnd, template: false };
-    const tries = order.map((style) => ({ style, m: messageFor(lang, w, style, opts) })).filter((t) => t.m);
-    // the word's pack before the dictionary's sentences, in either style
-    const best = tries.find((t) => t.m.source === 'pack') || tries[0];
-    if (best) out.push(textItem(lang, w, best.style, best.m, out.length, rnd));
-    else bare.push(w);
+  const skip = new Set();
+  const ordered = textWords(lib, words, { now, rnd, has: (x) => texts.get(x.id)?.length || packOf(x).length });
+  for (let round = 0; round < 4; round++) {
+    const before = out.length;
+    // a second sentence for a word doesn't take the place of a word that only has a phrase
+    const limit = round ? count - Math.min(bare.length, Math.ceil(count / 4)) : count;
+    for (const w of ordered) {
+      if (out.length >= limit) break;
+      const first = styles[out.length % styles.length];
+      const order = [first, ...styles.filter((s) => s !== first)];
+      const opts = { prompts: packOf(w), texts: texts.get(w.id) || [], lib, rnd, skip, template: false };
+      const tries = order.map((style) => ({ style, m: messageFor(lang, w, style, opts) })).filter((t) => t.m);
+      // the word's pack before the dictionary's sentences, in either style
+      const best = tries.find((t) => t.m.source === 'pack') || tries[0];
+      if (best) {
+        skip.add(best.m.text);
+        out.push(textItem(lang, w, best.style, best.m, out.length, rnd));
+      } else if (!round) bare.push(w);
+    }
+    if (out.length === before) break;
   }
-  const room = out.length ? Math.min(count - out.length, Math.ceil(out.length / 3)) : count;
-  bare.slice(0, room).forEach((w, i) => {
+  const spare = out.length ? Math.min(count - out.length, Math.ceil(out.length / 3)) : count;
+  bare.slice(0, spare).forEach((w, i) => {
     const style = styles[i % styles.length];
     const m = messageFor(lang, w, style, { lib, rnd });
     if (m) out.splice(Math.min(out.length, i * 4 + 3), 0, textItem(lang, w, style, m, `t${i}`, rnd));
@@ -229,7 +240,9 @@ export function buildQueue(lib, lang, { now = lib.now(), verbs = [], size = QUEU
     }
   }
   const textStyles = ['question', 'comment'].filter((x) => st[x]);
-  const msgs = textItems(lib, lang, words, textStyles, { count: out.length || waiting.length ? Math.ceil(size / 3) : size, rnd, texts, now });
+  // one after every two questions, and a few to spare (Weird sends another in its place)
+  const room = Math.min(Math.ceil(size / 3), Math.max(words.length, Math.ceil(out.length / 2) + 3));
+  const msgs = textItems(lib, lang, words, textStyles, { count: out.length || waiting.length ? room : size, rnd, texts, now });
   const mixed = [];
   let t = 0;
   for (let i = 0; i < out.length; i++) {
