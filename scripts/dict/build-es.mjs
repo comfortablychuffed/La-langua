@@ -134,7 +134,9 @@ log('indexing word forms');
 const formRows = new Map(); // "norm|id" -> true
 const stats = { verbForms: 0, verbGuessed: 0, verbIndexed: 0, verbClitic: 0, otherIndexed: 0, verbUnknown: 0 };
 const pendingClitic = [];
+const spelled = new Set(ordered.map((l) => l.word.toLowerCase())); // every form there is, to tell misspellings
 await eachForm(join(dataDir, 'es_allforms.csv'), (form, wpos, names) => {
+  spelled.add(form.toLowerCase());
   if (/\s/.test(form)) return; // multi-word forms (la paga): looked up word by word
   const pos = POS[wpos];
   if (!pos) return;
@@ -263,6 +265,8 @@ await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
   const n = words(s.es).length;
   if (n < 2 || n > 16 || s.es.length > 110 || s.en.length > 120) return;
   const known = words(s.es).map((w) => fold(w.word));
+  // a word that isn't one ("septimo" for séptimo): not something to learn from. Names aside.
+  const typo = words(s.es).some((w) => !spelled.has(w.word.toLowerCase()) && !/^\p{Lu}/u.test(w.word));
   // the words: base word and part of speech -> our rows
   const found = [];
   let hardest = 0;
@@ -282,6 +286,7 @@ await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
     (n < 4 ? 2500 : 0) +
     (s.esLevel >= 5 ? 0 : 3000) +
     (s.enLevel >= 5 ? 0 : 1500) +
+    (typo ? 8000 : 0) +
     (isVosotros(s) ? 6000 : 0) +
     (hasName(s) ? 2500 : 0);
   let idx = -1;
@@ -293,7 +298,7 @@ await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
     }
     return idx;
   };
-  const text = asText(s, { n, hardest: 0, slotsOf: personsOf });
+  const text = typo ? null : asText(s, { n, hardest: 0, slotsOf: personsOf });
   if (text) {
     for (const [l, form] of found) {
       if ((l.rank ?? 1e9) > TEXT_RANK) continue;

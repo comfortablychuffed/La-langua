@@ -35,13 +35,13 @@ def main(folder):
     for pack in PACKS:
         for f in index['packs'][pack]['files']:
             path = out / 'files' / f['installPath']
-            if path.exists() and path.stat().st_size == f['sizeBytes']:
+            if path.exists():
                 continue
             data = get(f['url'])
-            if f['url'].endswith('.gz') and data[:2] == b'\x1f\x8b':
-                data = gzip.decompress(data)
-            if len(data) != f['sizeBytes']:
+            if len(data) != f['sizeBytes']:  # the size of the download, still packed
                 raise SystemExit(f"{f['name']}: {len(data)} bytes, expected {f['sizeBytes']}")
+            if f['url'].endswith('.gz'):
+                data = gzip.decompress(data)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             print(f['installPath'], len(data))

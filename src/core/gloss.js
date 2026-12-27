@@ -170,6 +170,7 @@ export async function literalGloss(dict, lang, text, { cache = new Map(), own = 
       if (tense === 'infinitive' && prev) {
         // "a comer", "tengo que comer": to eat; "sin comer": without eating
         if (prev.gloss === 'to') prev.gloss = '';
+        else if (/\sto$/.test(prev.gloss || '')) g = g.replace(/^to /, ''); // "puedes prestar": you are able to lend
         else if (lang.BEFORE_INFINITIVE?.[prev.phrase || prev.norm] === 'ing') g = verbPhrase(base, { tense: 'gerund' });
       }
       const clitics = (h.clitics || []).map((c) => lang.CLITIC_GLOSS?.[c] || c);

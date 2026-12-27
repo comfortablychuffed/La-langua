@@ -34,7 +34,10 @@ dump() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb pull /sdcard/ui.xml "$OUT/ui.xml" > /dev/null 2>&1
 }
+# what's on the screen; a page over a tab comes last (the tab under it is listed too)
 texts() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | head -40 | tr '\n' '|'; }
+page() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | tail -28 | tr '\n' '|'; }
+sees() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | grep -qiE "$1"; }
 applog() { adb shell cat /data/data/$PKG/files/log.tsv 2> /dev/null | cut -f3-; }
 tap_text() {  # regex: taps the first node whose text matches; returns 1 if none
   dump
@@ -283,7 +286,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
     sleep 4
     dump
     shot 15b-tapped-message
-    if texts | grep -q 'Reply in Spanish'; then note "Tapped the message: it opened in the app: $(texts | head -6 | cut -c1-200)"; else warn "Tapped the message, but the app shows: $(texts | cut -c1-240)"; fi
+    if sees '^Reply in Spanish'; then note "Tapped the message: it opened in the app, to reply to"; else warn "Tapped the message, but the app shows: $(page | cut -c1-300)"; fi
     adb shell input keyevent KEYCODE_BACK
     sleep 2
     if posted; then note "Backed out without answering: the notification is still there"; else warn "The notification went away without an answer"; fi
@@ -337,7 +340,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
     sleep 4
     dump
     shot 17b-tapped-card
-    if texts | grep -q 'Show' && ! texts | grep -q 'Got it'; then note "Tapped a card's notification: its question, answer hidden: $(texts | head -8 | cut -c1-160)"; else warn "Tapped a card's notification, but the app shows: $(texts | cut -c1-240)"; fi
+    if sees '^Show$' && ! sees '^Got it$'; then note "Tapped a card's notification: its question, answer hidden: $(page | rev | cut -c1-90 | rev)"; else warn "Tapped a card's notification, but the app shows: $(page | cut -c1-300)"; fi
     adb shell input keyevent KEYCODE_BACK
     sleep 2
     if posted; then note "Backed out: the card's notification is still there"; else warn "The card's notification went away without an answer"; fi
@@ -347,7 +350,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
       if posted; then warn "Answered in the app, but the notification is still there"; else note "Answered in the app: the notification is gone"; fi
       tap_text '^Done$' && sleep 1
     else
-      warn "Couldn't answer the tapped card in the app: $(texts | cut -c1-240)"
+      warn "Couldn't answer the tapped card in the app: $(page | cut -c1-300)"
     fi
   else
     warn "Couldn't tap the card's notification"
@@ -359,11 +362,11 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Your replies' && sleep 3; then
     for _ in 1 2 3; do
       dump
-      texts | grep -qi 'ya la pague ayer' && break
+      sees 'ya la pague ayer' && break
       sleep 2
     done
     shot 18-your-replies
-    if texts | grep -qi 'ya la pague ayer'; then note "Your replies shows the reply"; else warn "Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"; fi
+    if sees 'ya la pague ayer' && sees 'Bring back'; then note "Your replies shows the reply, and the message marked weird"; else warn "Your replies: $(page | cut -c1-300)"; fi
   else
     warn "Couldn't open Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"
   fi
@@ -416,14 +419,14 @@ if [ -f "$QR" ]; then
       sleep 10
       dump
       shot 23-words-from-code
-      if texts | grep -q 'Add 3 words'; then
-        note "Read the QR code: $(texts | cut -c1-260)"
+      if sees 'Add 3 words'; then
+        note "Read the QR code: $(page | grep -oE 'From a friend.*' | cut -c1-260)"
         tap_text 'Add 3 words' && sleep 3
         dump
         shot 24-words-added
-        if texts | grep -q 'From a friend (shared)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
+        if sees 'From a friend \(shared\)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
       else
-        warn "The QR code wasn't read: $(texts | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
+        warn "The QR code wasn't read: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
       fi
     else
       warn "No picture in the picker: $(texts | cut -c1-240)"
@@ -437,8 +440,12 @@ fi
 to_translator() {
   adb shell am force-stop $PKG
   adb shell am start -W -n $PKG/.MainActivity
-  sleep 8
-  tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Natural translations' && sleep 4
+  sleep 12
+  for _ in 1 2 3 4 5; do
+    tap_text '^(Settings|Ajustes)$' && sleep 3 && tap_text '^Natural translations' && sleep 4 && return 0
+    sleep 4
+  done
+  return 1
 }
 OTP=dev.davidv.translator
 if [ -f "$OT/translator.apk" ]; then
@@ -449,7 +456,7 @@ if [ -f "$OT/translator.apk" ]; then
     to_translator
     dump
     shot 25-translator-copy
-    if texts | grep -q 'Not the original app'; then note "A translator signed by someone else is refused"; else warn "With a translator signed by someone else: $(texts | cut -c1-240)"; fi
+    if sees 'Not the original app'; then note "A translator signed by someone else is refused"; else warn "With a translator signed by someone else: $(page | cut -c1-300)"; fi
     adb uninstall $OTP > /dev/null 2>&1
   else
     warn "The re-signed copy didn't install: $(tail -1 "$OUT/install.txt" | cut -c1-200)"
@@ -461,24 +468,24 @@ if [ -f "$OT/translator.apk" ]; then
     adb shell "chown -R \$(stat -c %u:%g /data/data/$OTP) /data/data/$OTP/files && restorecon -RF /data/data/$OTP"
     to_translator
     dump
-    note "Offline Translator: $(texts | grep -oE '(Installed \([^)]*\)|Not installed|Not the original app)[^|]*\|[^|]*' | head -1)"
+    note "Offline Translator: $(page | grep -oE '(Installed \([^)]*\)|Not installed|Not the original app)[^|]*\|[^|]*' | head -1); its files: $(adb shell ls /data/data/$OTP/files/bin 2> /dev/null | tr '\n' ' ')"
     adb logcat -c
     if tap_text '^Translate$'; then
       for _ in 1 2 3 4 5 6 7 8 9 10; do
         sleep 4
         dump
-        texts | grep -q 'Translating' || break
+        sees '^Translating' || break
       done
       shot 26-translated
-      note "¿Ya pagaste la cuenta? -> $(texts | grep -oE 'Translate\|[^|]*' | head -1 | cut -c11-)"
+      note "¿Ya pagaste la cuenta? -> $(page | grep -oE 'Translate\|[^|]*' | head -1 | cut -c11-)"
     else
-      warn "No Translate button: $(texts | cut -c1-240)"
+      warn "No Translate button: $(page | cut -c1-300)"
     fi
     adb shell "am start -W -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT '¿Me puedes prestar tu bicicleta por un par de días?' -n $PKG/.PopupActivity"
     sleep 14
     dump
     shot 27-popup-translation
-    if texts | grep -q 'In English'; then note "The popup: $(texts | grep -oE 'Literally:.*' | cut -c1-240)"; else warn "No translation in the popup: $(texts | cut -c1-300) / $(applog | tail -4 | tr '\n' '|')"; fi
+    if sees 'In English'; then note "The popup: $(page | grep -oE 'Literally:.*' | cut -c1-240)"; else warn "No translation in the popup: $(page | cut -c1-300) / $(applog | tail -4 | tr '\n' '|')"; fi
     echo "::group::Offline Translator's log"
     adb logcat -d | grep -iE "AidlTranslationService|translator|slimt|ndk_translation|houdini" | tail -60
     echo "::endgroup::"
