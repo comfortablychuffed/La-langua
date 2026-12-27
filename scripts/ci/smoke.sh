@@ -12,12 +12,14 @@
 # signed by someone else. It reports what it saw: notes on the run's page, and in the run's log La Langua's own log, Android's crash log and screenshots
 # (base64 JPEGs between "=====SHOT name=====" and "=====END=====").
 # It never fails the run: an emulator isn't a phone, so it informs, it doesn't block a release.
-#   bash scripts/ci/smoke.sh path/to/app.apk [picture of a QR code] [folder from translator.py]
+#   bash scripts/ci/smoke.sh path/to/app.apk [picture of a QR code] [folder from translator.py] [translator]
+# With "translator" at the end, only the link to Offline Translator is tried.
 
 set +e
 APK="$1"
 QR="$2"
 OT="$3"
+ONLY="$4"
 PKG=org.lalangua.app
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${RUNNER_TEMP:-/tmp}/smoke"
@@ -63,6 +65,7 @@ else
   note "Installed: no INTERNET permission"
 fi
 
+if [ -z "$ONLY" ]; then
 # ---- 1. the app starts -----------------------------------------------------------------------
 adb logcat -c
 adb shell am start -W -n $PKG/.MainActivity
@@ -233,7 +236,68 @@ else
   warn "Couldn't reach the Circle to look up settings in the app: $(texts | cut -c1-300)"
 fi
 
-# ---- 5. notification practice: a text to reply to, an answer typed in --------------------------
+# ---- 5. scanning a QR code: a photo with the camera app, then a picture of a code ---------------
+to_scan() {
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 3
+  for _ in 1 2 3; do tap_text '^Back$' || break; sleep 1; done
+  tap_text '^Words$' && sleep 2
+  for _ in 1 2 3; do
+    tap_text '^Scan someone' && { sleep 2; return 0; }
+    adb shell input swipe 540 1800 540 900 300
+    sleep 1
+  done
+  return 1
+}
+if to_scan && tap_text '^Take a photo of it'; then
+  sleep 8
+  dump
+  shot 19-camera
+  note "The camera app opened without a camera permission in La Langua: $(adb shell dumpsys activity activities 2> /dev/null | grep -m1 -oE 'topResumedActivity=.*' | cut -c1-120)"
+  for _ in 1 2 3; do tap_text '^(NEXT|Next|OK|Got it|While using the app|WHILE USING THE APP|Continue|CONTINUE)$' && sleep 2; done
+  tap_text '^(Shutter|Shutter button|Take photo|Take picture)$' || adb shell input keyevent KEYCODE_CAMERA
+  sleep 5
+  shot 20-photo-taken
+  tap_text '^(Done|DONE|Accept|OK|Confirm)$'
+  sleep 8
+  dump
+  shot 21-after-photo
+  if applog | tail -12 | grep -q 'no code in the picture'; then note "The photo came back and was read (no code in it, as expected)"; else warn "The photo didn't come back: $(texts | cut -c1-200) / $(applog | tail -4 | tr '\n' '|')"; fi
+else
+  warn "Couldn't reach Scan: $(texts | cut -c1-240)"
+fi
+if [ -f "$QR" ]; then
+  adb shell mkdir -p /sdcard/Pictures
+  adb push "$QR" /sdcard/Pictures/qr.png > /dev/null
+  adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/qr.png > /dev/null 2>&1
+  sleep 3
+  if to_scan && tap_text '^Choose a picture'; then
+    sleep 7
+    dump
+    shot 22-picker
+    if tap_text '(Photo|Image|Foto|Media).* (taken|tomada)'; then
+      sleep 10
+      dump
+      shot 23-words-from-code
+      if sees 'Add 3 words'; then
+        note "Read the QR code: $(page | grep -oE 'From a friend.*' | cut -c1-260)"
+        tap_text 'Add 3 words' && sleep 3
+        dump
+        shot 24-words-added
+        if sees 'From a friend \(shared\)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
+      else
+        warn "The QR code wasn't read: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
+      fi
+    else
+      warn "No picture in the picker: $(texts | cut -c1-240)"
+    fi
+  else
+    warn "Couldn't reach Scan again: $(texts | cut -c1-240)"
+  fi
+fi
+
+# ---- 6. notification practice: a text to reply to, an answer typed in --------------------------
 saved() { applog | grep -c "$1"; }
 reply_in_notification() {  # $1: button text, $2: text to type (spaces as %s), $3: log line to expect
   local n0
@@ -375,66 +439,7 @@ else
 fi
 if adb shell dumpsys appwidget 2> /dev/null | grep -q "org.lalangua.app/.Widget\|org.lalangua.app.Widget"; then note "The home-screen widget is offered to the launcher"; else warn "The home-screen widget isn't listed by Android"; fi
 
-# ---- 6. scanning a QR code: a photo with the camera app, then a picture of a code ---------------
-to_scan() {
-  adb shell am start -W -n $PKG/.MainActivity
-  sleep 3
-  for _ in 1 2 3; do tap_text '^Back$' || break; sleep 1; done
-  tap_text '^Words$' && sleep 2
-  for _ in 1 2 3; do
-    tap_text '^Scan someone' && { sleep 2; return 0; }
-    adb shell input swipe 540 1800 540 900 300
-    sleep 1
-  done
-  return 1
-}
-if to_scan && tap_text '^Take a photo of it'; then
-  sleep 8
-  dump
-  shot 19-camera
-  note "The camera app opened without a camera permission in La Langua: $(adb shell dumpsys activity activities 2> /dev/null | grep -m1 -oE 'topResumedActivity=.*' | cut -c1-120)"
-  for _ in 1 2 3; do tap_text '^(NEXT|Next|OK|Got it|While using the app|WHILE USING THE APP|Continue|CONTINUE)$' && sleep 2; done
-  tap_text '^(Shutter|Shutter button|Take photo|Take picture)$' || adb shell input keyevent KEYCODE_CAMERA
-  sleep 5
-  shot 20-photo-taken
-  tap_text '^(Done|DONE|Accept|OK|Confirm)$'
-  sleep 8
-  dump
-  shot 21-after-photo
-  if applog | tail -12 | grep -q 'no code in the picture'; then note "The photo came back and was read (no code in it, as expected)"; else warn "The photo didn't come back: $(texts | cut -c1-200) / $(applog | tail -4 | tr '\n' '|')"; fi
-else
-  warn "Couldn't reach Scan: $(texts | cut -c1-240)"
-fi
-if [ -f "$QR" ]; then
-  adb shell mkdir -p /sdcard/Pictures
-  adb push "$QR" /sdcard/Pictures/qr.png > /dev/null
-  adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/qr.png > /dev/null 2>&1
-  sleep 3
-  if to_scan && tap_text '^Choose a picture'; then
-    sleep 7
-    dump
-    shot 22-picker
-    if tap_text '(Photo|Image|Foto|Media).* (taken|tomada)'; then
-      sleep 10
-      dump
-      shot 23-words-from-code
-      if sees 'Add 3 words'; then
-        note "Read the QR code: $(page | grep -oE 'From a friend.*' | cut -c1-260)"
-        tap_text 'Add 3 words' && sleep 3
-        dump
-        shot 24-words-added
-        if sees 'From a friend \(shared\)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
-      else
-        warn "The QR code wasn't read: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
-      fi
-    else
-      warn "No picture in the picker: $(texts | cut -c1-240)"
-    fi
-  else
-    warn "Couldn't reach Scan again: $(texts | cut -c1-240)"
-  fi
-fi
+fi  # ONLY
 
 # ---- 7. Offline Translator: a copy signed by someone else is refused, the real one translates ------
 to_translator() {
@@ -452,13 +457,13 @@ if [ -f "$OT/translator.apk" ]; then
   SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
   keytool -genkeypair -keystore "$OUT/other.jks" -storepass password -alias other -keyalg RSA -dname CN=Other -validity 30 > /dev/null 2>&1
   "$SIGNER" sign --ks "$OUT/other.jks" --ks-pass pass:password --out "$OUT/copy.apk" "$OT/translator.apk" > /dev/null 2>&1
-  if adb install "$OUT/copy.apk" > "$OUT/install.txt" 2>&1; then
+  if [ -z "$ONLY" ] && adb install "$OUT/copy.apk" > "$OUT/install.txt" 2>&1; then
     to_translator
     dump
     shot 25-translator-copy
     if sees 'Not the original app'; then note "A translator signed by someone else is refused"; else warn "With a translator signed by someone else: $(page | cut -c1-300)"; fi
     adb uninstall $OTP > /dev/null 2>&1
-  else
+  elif [ -z "$ONLY" ]; then
     warn "The re-signed copy didn't install: $(tail -1 "$OUT/install.txt" | cut -c1-200)"
   fi
   if adb install "$OT/translator.apk" > "$OUT/install.txt" 2>&1; then
