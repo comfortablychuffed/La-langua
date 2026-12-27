@@ -22,7 +22,9 @@ import org.json.JSONObject;
  * listening controls. Each kind has its own channel, so Android's settings can change one
  * without the other. A question comes in its style: flip (Reveal, then Got it / Missed), type
  * (an answer box right in the notification, checked by Answer.java), or a text-style message
- * that uses a word (MessagingStyle, like a text from someone) with a Reply box.
+ * that uses a word (MessagingStyle, like a text from someone) with a Reply box and Weird, for a
+ * message that shouldn't come again. Tapping a question opens the same question in the app, and
+ * it stays in the notifications until it's answered.
  */
 final class Notifier {
     static final String CH_QUIZ = "quiz";
@@ -65,7 +67,7 @@ final class Notifier {
         return PendingIntent.getBroadcast(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    /** Tapping the notification opens the app (route: what to show, such as word:w_123). */
+    /** Tapping the notification opens the app (route: what to show, such as quiz:w_123:meaning or word:w_123). */
     static PendingIntent openApp(Context ctx, String route, int req) {
         Intent i = new Intent(ctx, MainActivity.class)
             .setAction(Intent.ACTION_VIEW)
@@ -74,18 +76,24 @@ final class Notifier {
         return PendingIntent.getActivity(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static NotificationCompat.Builder quizBase(Context ctx, JSONObject item, boolean sound) {
+    /**
+     * What every practice notification has. waiting: the question isn't answered yet, so a tap
+     * opens it in the app (shown: with its answer, if that's already revealed here) and leaves the
+     * notification where it is; once answered, a tap opens the word and clears it.
+     */
+    private static NotificationCompat.Builder quizBase(Context ctx, JSONObject item, boolean sound, boolean waiting, boolean shown) {
         String word = item.optString("word", "");
+        String route = waiting ? (shown ? "reveal:" : "quiz:") + item.optString("key") : word.isEmpty() ? "" : "word:" + word;
         return new NotificationCompat.Builder(ctx, sound ? CH_QUIZ : CH_QUIET)
             .setSmallIcon(R.drawable.ic_stat_langua)
             .setColor(ACCENT)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(sound ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
+            .setAutoCancel(!waiting)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDeleteIntent(broadcast(ctx, Quiz.ACTION_DISMISS, 46, item.optString("key"), null))
-            .setContentIntent(openApp(ctx, word.isEmpty() ? "" : "word:" + word, 47));
+            .setContentIntent(openApp(ctx, route, 47));
     }
 
     /** A button with a text box: what's typed comes back to QuizReceiver (action) with the key. */
@@ -107,7 +115,7 @@ final class Notifier {
         String style = item.optString("style", "flip");
         if ("question".equals(style) || "comment".equals(style)) return message(ctx, item, sound, null);
         String key = item.optString("key");
-        NotificationCompat.Builder b = quizBase(ctx, item, sound)
+        NotificationCompat.Builder b = quizBase(ctx, item, sound, true, false)
             .setContentTitle(item.optString("q"))
             .setContentText(item.optString("qSub"))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(item.optString("qSub")));
@@ -118,8 +126,9 @@ final class Notifier {
     }
 
     /**
-     * A text-style message: "Sofía: ¿Ya pagaste la cuenta?" with Reply. reply: what you answered
-     * (shown under it once it's saved, with the word and its meaning), or null.
+     * A text-style message: "Sofía: ¿Ya pagaste la cuenta?" with Reply, and Weird for one that
+     * shouldn't come again. reply: what you answered (shown under it once it's saved, with the
+     * word and its meaning), or null.
      */
     static boolean message(Context ctx, JSONObject item, boolean sound, String reply) {
         if (!allowed(ctx)) return false;
@@ -131,10 +140,11 @@ final class Notifier {
         Person them = new Person.Builder().setName(from).build();
         NotificationCompat.MessagingStyle ms = new NotificationCompat.MessagingStyle(you);
         ms.addMessage(msg, at, them);
-        NotificationCompat.Builder b = quizBase(ctx, item, sound).setContentTitle(from).setContentText(msg);
+        NotificationCompat.Builder b = quizBase(ctx, item, sound, reply == null, false).setContentTitle(from).setContentText(msg);
         if (reply == null) {
             b.setStyle(ms).setSubText(item.optString("target"));
             b.addAction(replyAction(ctx, Quiz.ACTION_REPLY, 49, key, "Reply", "Responde en español"));
+            b.addAction(0, "Weird", broadcast(ctx, Quiz.ACTION_WEIRD, 40, key, null));
         } else {
             ms.addMessage(reply, System.currentTimeMillis(), you);
             String hint = item.optString("hint");
@@ -153,7 +163,7 @@ final class Notifier {
         JSONArray lines = item.optJSONArray("lines");
         if (lines != null) for (int i = 0; i < lines.length(); i++) if (!lines.optString(i).isEmpty()) body.append('\n').append(lines.optString(i));
         String expected = item.optString("expected", item.optString("a"));
-        NotificationCompat.Builder b = quizBase(ctx, item, sound)
+        NotificationCompat.Builder b = quizBase(ctx, item, sound, false, true)
             .setContentTitle((r.ok ? "✓ " : "✗ ") + expected)
             .setContentText(Answer.verdict(r))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body.toString()))
@@ -195,7 +205,7 @@ final class Notifier {
         }
         String text = body.toString();
         String first = text.contains("\n") ? text.substring(0, text.indexOf('\n')) : text;
-        NotificationCompat.Builder b = quizBase(ctx, item, sound)
+        NotificationCompat.Builder b = quizBase(ctx, item, sound, true, true)
             .setContentTitle(item.optString("a"))
             .setContentText(first)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(text))

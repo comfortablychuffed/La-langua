@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Text-style practice, the app side: your replies to the messages (to look over, export as a CSV
-// or delete), and prompt packs (messages written for your words, imported from a CSV).
+// or delete), the messages you marked weird (to bring back), and prompt packs (messages written
+// for your words, imported from a CSV).
 
 import { esc, icon, onAct } from './dom.js';
 import { repliesCsv, parsePack } from '../core/messages.js';
@@ -15,12 +16,16 @@ export function repliesPage(app) {
   app.page('Your replies', (view, page) => {
     const draw = () => {
       const list = lib.replies();
+      const weird = lib.weirdTexts();
       view.innerHTML = `<div class="card"><p class="small" style="margin:0">What you wrote back to the text-style messages, newest first. Export them as a CSV (date, word, message shown, your reply) to have them checked, then delete them here when you're done.</p>
           <div class="btns" style="margin-top:12px"><button class="btn" data-act="export" ${list.length ? '' : 'disabled'}>${icon('download', 'sm')} Export CSV</button><button class="btn" data-act="clear" ${list.length ? '' : 'disabled'}>${icon('trash', 'sm')} Delete all</button></div></div>
         ${list.length ? `<div class="list">${list
           .map((r) => `<div class="item reply"><div class="grow"><div class="s">${esc(relTime(r.at))} · <b>${esc(r.word)}</b></div><div class="msg">${esc(r.message)}</div><div class="mine">${esc(r.reply)}</div></div>
             <button class="iconbtn" data-act="del" data-id="${esc(r.id)}" aria-label="Delete">${icon('x', 'sm')}</button></div>`)
-          .join('')}</div>` : `<div class="empty">${icon('chat')}<div>No replies yet. Turn on <b>Question and answer</b> or <b>Comment and response</b> in Notification practice, and answer a message right in the notification.</div></div>`}`;
+          .join('')}</div>` : `<div class="empty">${icon('chat')}<div>No replies yet. Turn on <b>Question and answer</b> or <b>Comment and response</b> in Notification practice, and answer a message right in the notification.</div></div>`}
+        ${weird.length ? `<div class="section-title">Marked weird: they won’t come again</div><div class="list">${weird
+          .map((t) => `<div class="item"><div class="grow"><div class="t" style="font-weight:500">${esc(t.text)}</div>${t.word ? `<div class="s">${esc(t.word)}</div>` : ''}</div><button class="btn sm" data-act="unweird" data-id="${esc(t.id)}">Bring back</button></div>`)
+          .join('')}</div>` : ''}`;
     };
     page.refresh = draw;
     draw();
@@ -42,6 +47,10 @@ export function repliesPage(app) {
         lib.deleteReply(el.dataset.id);
         draw();
       },
+      unweird: (el) => {
+        lib.setWeird(lib.weirdTexts().find((t) => t.id === el.dataset.id)?.text || el.dataset.id, false);
+        draw();
+      },
     });
   });
 }
@@ -51,8 +60,8 @@ export function packsPage(app) {
   app.page('Prompt packs', (view, page) => {
     const draw = () => {
       const packs = lib.packs(app.lang.fold);
-      view.innerHTML = `<div class="card"><p class="small" style="margin:0">Messages written for your words, so the text-style notifications sound like a real conversation. Without a pack, they come from the dictionary's example sentences and everyday templates.</p>
-          <ol class="small steps"><li>Export a list: Words → a list → <b>⋮</b> → Export as CSV (or the button below).</li><li>Send it to Claude and ask for a <b>prompt pack</b>: a CSV with the columns <b>word, style, message</b> (style: question or comment; an <b>english</b> column is optional).</li><li>Import it here.</li></ol>
+      view.innerHTML = `<div class="card"><p class="small" style="margin:0">Optional: messages written for your words, by you or anyone else. Without a pack, the text-style notifications use real sentences from the dictionary that read like a text, and for the few words without one, a phrase that asks you to use the word.</p>
+          <ol class="small steps"><li>Export a list: Words → a list → <b>⋮</b> → Export as CSV (or the button below).</li><li>Make a CSV with the columns <b>word, style, message</b> (style: question or comment; an <b>english</b> column is optional).</li><li>Import it here.</li></ol>
           <div class="btns"><button class="btn" data-act="exportWords">${icon('download', 'sm')} Export words</button><button class="btn primary" data-act="import">${icon('upload', 'sm')} Import a pack</button></div></div>
         ${packs.length ? `<div class="list">${packs
           .map((p) => `<div class="item"><span class="ic">${icon('chat', 'sm')}</span><div class="grow"><div class="t">${esc(p.name)}</div><div class="s">${plural(p.messages, 'message')} for ${plural(p.words, 'word')} · ${p.matched} in your words</div></div>

@@ -2,8 +2,8 @@
 //
 // The Android side, reached through the app's own Capacitor plugin ("Langua", in
 // android/app/src/main/java/org/lalangua/app/LanguaPlugin.java): the dictionary file, the
-// voice, notification practice, listening with the screen off, reading text in pictures, files,
-// the look-up popup over other apps, and the log.
+// voice, notification practice, listening with the screen off, reading text in pictures, photos
+// of QR codes, files, the look-up popup over other apps, Offline Translator, and the log.
 
 import { registerPlugin, Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
@@ -67,6 +67,14 @@ export const platform = {
   async quizTry(item) {
     return Langua.quizTry({ item });
   },
+  /** The question a tapped notification asks, or null when it's gone. */
+  async quizItem(key) {
+    const r = await Langua.quizItem({ key });
+    return r.item && r.item.key ? r.item : null;
+  },
+  async quizDone(key) {
+    await Langua.quizDone({ key });
+  },
   async quizTexts() {
     const r = await Langua.quizTexts();
     return r.entries || [];
@@ -101,6 +109,26 @@ export const platform = {
     // the picture is a file in the app's cache: the screens show it through Capacitor's server
     if (r && r.path && !r.image) r.image = Capacitor.convertFileSrc(r.path);
     return r;
+  },
+
+  /** A photo (source: camera) or a picture from the phone (gallery): {url, path}, or null. */
+  async takePicture(source) {
+    const r = await Langua.ocr({ source, uri: '', raw: true });
+    return r && r.path ? { path: r.path, url: Capacitor.convertFileSrc(r.path) } : null;
+  },
+  async dropPicture(path) {
+    await Langua.pictureDelete({ path });
+  },
+
+  // ---- Offline Translator, a separate app ----
+  async translatorStatus() {
+    return Langua.translatorStatus();
+  },
+  async translate(text, from, to) {
+    return Langua.translate({ text, from, to });
+  },
+  async translatorOpen() {
+    return Langua.translatorOpen();
   },
 
   // ---- files ----

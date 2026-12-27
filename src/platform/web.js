@@ -12,9 +12,12 @@ const state = {
   journal: [],
   texts: [],
   tried: null,
+  done: [],
   queue: [],
   listen: { playing: false, index: 0, items: [] },
   capture: { bubble: true, volume: false, volumeKey: 'up' },
+  picture: '',
+  translations: {},
 };
 
 async function loadSql() {
@@ -112,6 +115,13 @@ export const platform = {
     console.info('[web] try:', item);
     return { posted: !!item };
   },
+  async quizItem(key) {
+    if (state.tried?.key === key) return state.tried;
+    return state.queue.find((x) => x.key === key) || null;
+  },
+  async quizDone(key) {
+    state.done.push(key);
+  },
   async quizTexts() {
     return (state.texts || []).slice();
   },
@@ -173,6 +183,31 @@ export const platform = {
       return { ...w, i };
     });
     return { image: url, width: Math.max(600, x + 10), height: 120, words, text: sample };
+  },
+
+  /** Tests put a picture's address in state.picture; else a file picker. */
+  async takePicture() {
+    if (state.picture) return { url: state.picture, path: '' };
+    const files = await pick('image/*', false);
+    return files.length ? { url: URL.createObjectURL(new Blob([files[0].bytes])), path: '' } : null;
+  },
+  async dropPicture() {},
+
+  // ?translator=on|language|fake: as if Offline Translator were installed
+  async translatorStatus() {
+    const t = params().get('translator');
+    return { version: t ? '0.9.0' : '', genuine: !!t && t !== 'fake' };
+  },
+  async translate(text, from, to) {
+    const t = params().get('translator');
+    await new Promise((r) => setTimeout(r, 60));
+    if (!t) return { error: 'missing' };
+    if (t !== 'on') return { error: t };
+    return { text: state.translations[text] || `[${from}→${to}] ${text}` };
+  },
+  async translatorOpen() {
+    console.info('[web] Offline Translator');
+    return { opened: true };
   },
 
   async pickFiles({ mimes = ['*/*'], multiple = true } = {}) {

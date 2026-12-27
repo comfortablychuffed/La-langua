@@ -53,6 +53,8 @@ mkdirSync(OUT, { recursive: true });
 writeFileSync(join(OUT, 'app.js'), appJs);
 writeFileSync(join(OUT, 'app.css'), appCss);
 writeFileSync(join(OUT, 'index.html'), readFileSync(join(SRC, 'index.html'), 'utf8').replaceAll('__BUILD__', hash));
+// reads QR codes in photos (src/core/qr.js)
+copyFileSync(join(ROOT, 'node_modules', 'zxing-wasm', 'dist', 'reader', 'zxing_reader.wasm'), join(OUT, 'zxing_reader.wasm'));
 writeFileSync(join(OUT, 'version.json'), `${JSON.stringify({ version, build: `${version}-${hash}`, builtAt }, null, 2)}\n`);
 
 const kb = (n) => `${(n / 1024).toFixed(0)} KB`;

@@ -14,7 +14,7 @@ import org.json.JSONObject;
  * Practice notifications without opening the app: the alarm (post the next question), Reveal
  * (show the answer in the same notification), Got it / Missed (to the journal), an answer typed
  * into the notification (checked there), a reply to a text-style message (kept for the app),
- * Play (hear the question, for "by ear"), and setting the alarm again after a restart, an update
+ * Weird (that message won't come again), Play (hear the question, for "by ear"), and setting the alarm again after a restart, an update
  * or a time-zone change.
  */
 public class QuizReceiver extends BroadcastReceiver {
@@ -43,6 +43,9 @@ public class QuizReceiver extends BroadcastReceiver {
                     break;
                 case Quiz.ACTION_REPLY:
                     Quiz.reply(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), typedText(intent));
+                    break;
+                case Quiz.ACTION_WEIRD:
+                    Quiz.weird(ctx, intent.getStringExtra(Quiz.EXTRA_KEY));
                     break;
                 case Quiz.ACTION_PLAY:
                     say(ctx, Quiz.current(ctx).optString("speakQ"), (float) Quiz.schedJson(ctx).optDouble("rate", 1.0));

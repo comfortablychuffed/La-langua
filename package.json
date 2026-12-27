@@ -1,6 +1,6 @@
 {
   "name": "la-langua",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open-source vocabulary app for Android: look words up from any app, keep the ones you want, practice them in notifications.",
   "license": "GPL-3.0-only",
   "private": true,
@@ -24,6 +24,8 @@
   "dependencies": {
     "@capacitor/android": "8.6.3",
     "@capacitor/app": "8.1.2",
-    "@capacitor/core": "8.6.3"
+    "@capacitor/core": "8.6.3",
+    "uqr": "0.1.3",
+    "zxing-wasm": "3.1.9"
   }
 }

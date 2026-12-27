@@ -324,3 +324,18 @@ select.inline:disabled { opacity: 0.45; }
 .item.reply .msg { margin-top: 4px; }
 .item.reply .mine { margin-top: 6px; padding: 6px 10px; background: var(--accent-soft); border-radius: 12px 12px 2px 12px; display: inline-block; }
 .item .btn.sm { min-height: 34px; padding: 6px 10px; }
+
+/* ---- 0.4.0: a text opened from its notification, sharing words, translations ---- */
+.chat { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 18px 16px; overflow-y: auto; }
+.bubble { max-width: 84%; padding: 11px 15px; font-size: 19px; line-height: 1.35; word-break: break-word; }
+.bubble.them { align-self: flex-start; background: var(--card); box-shadow: var(--shadow); border-radius: 18px 18px 18px 4px; display: flex; align-items: center; gap: 4px; padding-right: 6px; }
+.bubble.me { align-self: flex-end; background: var(--accent); color: #fff; border-radius: 18px 18px 4px 18px; }
+.center { text-align: center; }
+.qrcard { padding: 14px; }
+.qrbox { background: #fff; border-radius: 14px; padding: 4px; margin: 0 auto 12px; max-width: 420px; }
+.qr { display: block; width: 100%; height: auto; }
+.pickrow { cursor: pointer; }
+.pickrow input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+.natural { line-height: 1.4; }
+.natural .btn.sm { margin-left: 6px; }
+[hidden] { display: none !important; }

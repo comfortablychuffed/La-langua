@@ -45,8 +45,9 @@ import org.json.JSONObject;
 
 /**
  * The bridge between the screens (JavaScript, src/platform/native.js) and Android: the
- * dictionary, the voice, notification practice, listening, text in pictures, files, the popup
- * over other apps, battery settings and the log. Each method's name matches native.js.
+ * dictionary, the voice, notification practice, listening, text in pictures, photos of QR codes,
+ * files, the popup over other apps, Offline Translator, battery settings and the log. Each
+ * method's name matches native.js.
  */
 @CapacitorPlugin(name = "Langua", permissions = { @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications") })
 public class LanguaPlugin extends Plugin {
@@ -247,6 +248,21 @@ public class LanguaPlugin extends Plugin {
         call.resolve(r);
     }
 
+    /** The question a tapped notification asks: {item} as the screens made it, {} when it's gone. */
+    @PluginMethod
+    public void quizItem(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("item", toJS(Quiz.item(getContext(), call.getString("key"))));
+        call.resolve(r);
+    }
+
+    /** That question was answered in the app: its notification goes. */
+    @PluginMethod
+    public void quizDone(PluginCall call) {
+        Quiz.done(getContext(), call.getString("key"));
+        call.resolve();
+    }
+
     /** Posts one question now ("Try it" in Settings): {item} built by the screens. */
     @PluginMethod
     public void quizTry(PluginCall call) {
@@ -324,8 +340,41 @@ public class LanguaPlugin extends Plugin {
         call.resolve(toJS(ListenService.state()));
     }
 
-    // ---- text in pictures --------------------------------------------------------------------------
+    // ---- Offline Translator ------------------------------------------------------------------------
 
+    /** {version: "" when it isn't installed, genuine: signed by its makers}. */
+    @PluginMethod
+    public void translatorStatus(PluginCall call) {
+        JSObject r = new JSObject();
+        String v = Translator.version(getContext());
+        r.put("version", v);
+        r.put("genuine", !v.isEmpty() && Translator.genuine(getContext()));
+        call.resolve(r);
+    }
+
+    /** {text} or {error: missing | fake | language | silent | failed}. */
+    @PluginMethod
+    public void translate(PluginCall call) {
+        Translator.get(getContext()).translate(call.getString("text", ""), call.getString("from", "es"), call.getString("to", "en"), (text, error) -> {
+            JSObject r = new JSObject();
+            if (text != null) r.put("text", text);
+            else r.put("error", error);
+            call.resolve(r);
+        });
+    }
+
+    /** Opens Offline Translator (to download a language), or its F-Droid page when it isn't installed. */
+    @PluginMethod
+    public void translatorOpen(PluginCall call) {
+        Intent i = Translator.version(getContext()).isEmpty() ? null : getContext().getPackageManager().getLaunchIntentForPackage(Translator.PKG);
+        JSObject r = new JSObject();
+        r.put("opened", start(i != null ? i : new Intent(Intent.ACTION_VIEW, Uri.parse(Translator.PAGE))));
+        call.resolve(r);
+    }
+
+    // ---- text in pictures, and photos of QR codes --------------------------------------------------
+
+    /** source: camera | gallery | uri. raw: just the picture ({path}), without reading its text. */
     @PluginMethod
     public void ocr(PluginCall call) {
         String source = call.getString("source", "gallery");
@@ -376,7 +425,7 @@ public class LanguaPlugin extends Plugin {
         Uri uri = result.getData().getData();
         work.execute(() -> {
             try {
-                readText(call, copyToCache(getContext(), uri, "picture"));
+                pictureReady(call, copyToCache(getContext(), uri, "picture"));
             } catch (IOException e) {
                 call.reject("Couldn't open the picture");
             }
@@ -392,7 +441,25 @@ public class LanguaPlugin extends Plugin {
             call.resolve(r);
             return;
         }
-        readText(call, cameraFile);
+        pictureReady(call, cameraFile);
+    }
+
+    private void pictureReady(PluginCall call, File f) {
+        if (!call.getBoolean("raw", false)) {
+            readText(call, f);
+            return;
+        }
+        JSObject r = new JSObject();
+        r.put("path", f.getAbsolutePath());
+        call.resolve(r);
+    }
+
+    /** Deletes one of the app's own pictures (a photo of a QR code, once it's read). */
+    @PluginMethod
+    public void pictureDelete(PluginCall call) {
+        File f = new File(call.getString("path", ""));
+        if (inPictures(f)) f.delete();
+        call.resolve();
     }
 
     private void readText(PluginCall call, File f) {

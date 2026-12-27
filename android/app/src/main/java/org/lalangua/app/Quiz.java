@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import java.util.TimeZone;
 import org.json.JSONArray;
@@ -22,10 +24,12 @@ import org.json.JSONObject;
 /**
  * Practice in notifications, the Android half. The screens hand over a queue of ready-made
  * questions and the schedule (quizSync). An inexact alarm fires about every so often within the
- * set hours; each time the next question is posted. Reveal, Got it and Missed, a typed answer
- * and a reply to a text-style message are handled in QuizReceiver without opening the app:
- * answers go to the journal, typed text to the text log, for the screens to read. The
- * home-screen widget (Widget.java) asks from the same queue.
+ * set hours; each time the next question is posted: the first in the queue whose time has come
+ * ("from"; a word due tomorrow morning waits for it). Reveal, Got it and Missed, a typed answer,
+ * a reply to a text-style message and Weird are handled in QuizReceiver without opening the app:
+ * answers go to the journal, typed text to the text log, for the screens to read. The order,
+ * and what comes back when, is in QuizQueue. The home-screen widget (Widget.java) asks from the
+ * same queue.
  */
 final class Quiz {
     static final String ACTION_ALARM = "org.lalangua.app.QUIZ_ALARM";
@@ -36,6 +40,7 @@ final class Quiz {
     static final String ACTION_DISMISS = "org.lalangua.app.QUIZ_DISMISS";
     static final String ACTION_TYPED = "org.lalangua.app.QUIZ_TYPED";
     static final String ACTION_REPLY = "org.lalangua.app.QUIZ_REPLY";
+    static final String ACTION_WEIRD = "org.lalangua.app.QUIZ_WEIRD";
     static final String EXTRA_OK = "ok";
     static final String EXTRA_KEY = "key";
     static final String EXTRA_TEXT = "text";
@@ -177,17 +182,37 @@ final class Quiz {
 
     // ---- questions --------------------------------------------------------------------------
 
-    /** Posts the next question. Returns false when there's nothing to ask. */
+    /** Posts the next question whose time has come. Returns false when there's nothing to ask. */
     static synchronized boolean post(Context ctx) {
-        JSONArray q = queue(ctx);
-        if (q.length() == 0) return false;
-        SharedPreferences p = LanguaApp.prefs(ctx);
-        int pos = p.getInt(P_POS, 0);
-        JSONObject item = q.optJSONObject(pos % q.length());
-        if (item == null) return false;
-        if (!show(ctx, item)) return false;
-        p.edit().putInt(P_POS, pos + 1).apply();
+        List<JSONObject> q = items(ctx);
+        if (q.isEmpty()) return false;
+        long[] froms = new long[q.size()];
+        for (int i = 0; i < froms.length; i++) froms[i] = q.get(i).optLong("from", 0);
+        int pos = position(ctx, q.size());
+        int at = QuizQueue.next(froms, pos, System.currentTimeMillis());
+        if (at < 0 || !show(ctx, q.get(at))) return false;
+        // the ones skipped over keep their turn: this one goes in front of them
+        int next = QuizQueue.take(q, at, pos);
+        if (at != pos) save(ctx, q);
+        LanguaApp.prefs(ctx).edit().putInt(P_POS, next).apply();
         return true;
+    }
+
+    /** The questions waiting, as a list to change; save() writes it back. */
+    private static List<JSONObject> items(Context ctx) {
+        JSONArray q = queue(ctx);
+        List<JSONObject> l = new ArrayList<>();
+        for (int i = 0; i < q.length(); i++) if (q.optJSONObject(i) != null) l.add(q.optJSONObject(i));
+        return l;
+    }
+
+    private static void save(Context ctx, List<JSONObject> l) {
+        writeText(queueFile(ctx), new JSONArray(l).toString());
+    }
+
+    /** Where in the queue the next question is looked for. */
+    private static int position(Context ctx, int size) {
+        return size == 0 ? 0 : Math.max(0, LanguaApp.prefs(ctx).getInt(P_POS, 0)) % size;
     }
 
     /** Posts this question now (Settings, "Try it"), as the current one. */
@@ -218,12 +243,12 @@ final class Quiz {
         }
     }
 
-    /** Got it / Missed: into the journal; a missed question comes back a few questions later. */
+    /** Got it / Missed: into the journal; a missed question, or a new card's, comes back (askAgain). */
     static synchronized void answer(Context ctx, String key, boolean ok) {
         JSONObject item = itemFor(ctx, key);
         journal(ctx).add(System.currentTimeMillis(), ok, item.optString("kind"), item.optString("card"), item.optString("key", key == null ? "" : key));
         Notifier.cancelQuestion(ctx);
-        if (!ok) requeue(ctx, item);
+        askAgain(ctx, item, ok);
         Widget.refresh(ctx);
         LanguaApp.log(ctx, "Answered in a notification: " + item.optString("key") + (ok ? " got it" : " missed"));
     }
@@ -247,7 +272,7 @@ final class Quiz {
         journal(ctx).add(now, r.ok, item.optString("kind"), item.optString("card"), item.optString("key", key == null ? "" : key));
         texts(ctx).add(now, "type", r.ok, item.optString("word"), "", item.optString("key"), "", item.optString("q"), text);
         Notifier.typedResult(ctx, item, r, schedJson(ctx).optBoolean("sound", true));
-        if (!r.ok) requeue(ctx, item);
+        askAgain(ctx, item, r.ok);
         Widget.refresh(ctx);
         LanguaApp.log(ctx, "Typed answer in a notification: " + item.optString("key") + (r.ok ? " right" : " wrong") + (r.accent ? " (accent)" : "") + (r.article.isEmpty() ? "" : " (article " + r.article + ")"));
     }
@@ -261,6 +286,54 @@ final class Quiz {
         LanguaApp.log(ctx, "Reply saved: " + item.optString("key") + " (" + text.trim().length() + " characters)");
     }
 
+    /**
+     * Weird: this message won't be sent again (the app notes it when it opens), and another text
+     * takes its place, so the chance to practice isn't lost. Without another, it just goes.
+     */
+    static synchronized void weird(Context ctx, String key) {
+        JSONObject item = itemFor(ctx, key);
+        String msg = item.optString("msg");
+        if (msg.isEmpty()) return;
+        texts(ctx).add(System.currentTimeMillis(), "weird", null, item.optString("word"), item.optString("target"), item.optString("key"), item.optString("prompt"), msg, "");
+        LanguaApp.log(ctx, "Marked weird: " + item.optString("key"));
+        JSONObject other = dropMessage(ctx, msg);
+        if (other == null || !show(ctx, other)) Notifier.cancelQuestion(ctx);
+    }
+
+    /** Takes a message out of the queue, and the next text too, to send in its place (or null). */
+    private static JSONObject dropMessage(Context ctx, String msg) {
+        List<JSONObject> l = items(ctx);
+        int pos = position(ctx, l.size());
+        for (int i = l.size() - 1; i >= 0; i--) {
+            if (!msg.equals(l.get(i).optString("msg"))) continue;
+            l.remove(i);
+            if (i < pos) pos--;
+        }
+        JSONObject other = null;
+        for (int i = 0; i < l.size() && other == null; i++) {
+            int at = (pos + i) % l.size();
+            if (!"msg".equals(l.get(at).optString("kind"))) continue;
+            other = l.get(at);
+            pos = QuizQueue.take(l, at, pos);
+        }
+        save(ctx, l);
+        LanguaApp.prefs(ctx).edit().putInt(P_POS, pos).apply();
+        return other;
+    }
+
+    /** The question with this key, for the app to open it: the one showing, or one from the queue. */
+    static JSONObject item(Context ctx, String key) {
+        JSONObject cur = current(ctx);
+        if (key == null || key.equals(cur.optString("key"))) return cur;
+        JSONObject o = find(ctx, key);
+        return o == null ? new JSONObject() : o;
+    }
+
+    /** Answered in the app: its notification goes, if it's still that question's. */
+    static synchronized void done(Context ctx, String key) {
+        if (key != null && key.equals(current(ctx).optString("key"))) Notifier.cancelQuestion(ctx);
+    }
+
     private static JSONObject find(Context ctx, String key) {
         JSONArray q = queue(ctx);
         for (int i = 0; i < q.length(); i++) {
@@ -270,18 +343,28 @@ final class Quiz {
         return null;
     }
 
-    static void requeue(Context ctx, JSONObject item) {
-        JSONArray q = queue(ctx);
-        if (q.length() == 0 || item.length() == 0) return;
-        int pos = LanguaApp.prefs(ctx).getInt(P_POS, 0) % q.length();
-        int at = Math.min(q.length(), pos + 3);
-        JSONArray out = new JSONArray();
-        for (int i = 0; i < q.length(); i++) {
-            if (i == at) out.put(item);
-            out.put(q.opt(i));
+    /**
+     * After an answer: a missed question comes back a few questions later, and a new card until
+     * it's been right often enough today, then once more the next morning (QuizQueue.after). A
+     * question from "Try one now" isn't part of the queue.
+     */
+    static synchronized void askAgain(Context ctx, JSONObject item, boolean ok) {
+        if (item.length() == 0 || item.optString("key").endsWith(":try")) return;
+        QuizQueue.Again a = QuizQueue.after(ok, item.optInt("need", 0), item.optLong("needBy", 0), item.optBoolean("morning", false), System.currentTimeMillis(), TimeZone.getDefault());
+        List<JSONObject> l = items(ctx);
+        if (a == null || l.isEmpty()) return;
+        try {
+            JSONObject again = new JSONObject(item.toString());
+            again.put("key", QuizQueue.againKey(item.optString("key")));
+            again.put("from", a.from);
+            again.put("need", a.need);
+            again.put("needBy", a.needBy);
+            again.put("morning", a.morning);
+            l.add(Math.min(l.size(), position(ctx, l.size()) + a.after), again);
+            save(ctx, l);
+        } catch (JSONException e) {
+            LanguaApp.log(ctx, "Couldn't ask again: " + e.getMessage());
         }
-        if (at >= q.length()) out.put(item);
-        writeText(queueFile(ctx), out.toString());
     }
 
     /** For the screens: {queue, nextAt, lastPostedAt, posted, missedSince}. */

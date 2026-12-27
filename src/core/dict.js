@@ -259,6 +259,27 @@ export class Dictionary {
     );
   }
 
+  /**
+   * Sentences that work as a text message from someone (scripts/dict/chat.mjs picks them), for
+   * many words at once: Map(id -> [{es, en, form, q}]), q: it's a question.
+   */
+  async texts(ids) {
+    const out = new Map();
+    const list = [...new Set(ids)].filter((x) => Number.isFinite(x));
+    for (let i = 0; i < list.length; i += 400) {
+      const part = list.slice(i, i + 400);
+      const rows = await this.db.all(
+        `SELECT t.lemma, t.form, t.q, s.es, s.en FROM txt t JOIN sentence s ON s.id = t.sentence WHERE t.lemma IN (${part.map(() => '?').join(',')}) ORDER BY t.lemma, t.ord`,
+        part,
+      );
+      for (const r of rows) {
+        if (!out.has(r.lemma)) out.set(r.lemma, []);
+        out.get(r.lemma).push({ es: r.es, en: r.en, form: r.form || '', q: !!r.q });
+      }
+    }
+    return out;
+  }
+
   /** {b: base words, d: words made from it, s: words from the same base} with words and meanings. */
   async family(famJson) {
     let fam;

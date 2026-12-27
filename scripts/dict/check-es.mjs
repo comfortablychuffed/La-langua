@@ -145,8 +145,31 @@ if (noExample > 30) {
   bad++;
   console.log('WRONG too many common words without examples');
 }
+// texts for the notifications: most common words have one, many a question, none about what a
+// text to someone shouldn't be about (chat.mjs)
+const common = db.prepare("SELECT id FROM lemma WHERE rank <= 3000 AND pos != 'name'").all().map((r) => r.id);
+const texts = await dict.texts(common);
+const asked = [...texts.values()].filter((l) => l.some((t) => t.q)).length;
+console.log(`top 3000 words: ${texts.size} of ${common.length} with a text, ${asked} with a question`);
+if (texts.size < common.length * 0.85 || asked < common.length * 0.55) {
+  bad++;
+  console.log('WRONG too few texts for common words');
+}
+for (const w of ['pagar', 'pedir', 'llegar', 'cuenta', 'partido']) {
+  const id = db.prepare('SELECT id FROM lemma WHERE word = ? AND rank IS NOT NULL ORDER BY rank').get(w)?.id;
+  const t = texts.get(id) || [];
+  if (!t.some((x) => x.q) || !t.some((x) => !x.q)) {
+    bad++;
+    console.log(`WRONG ${w}: no question or no comment among its texts`);
+  } else console.log(`ok    ${w}: ${t.find((x) => x.q).es}`);
+}
+const odd = db.prepare('SELECT s.es, s.en FROM txt t JOIN sentence s ON s.id = t.sentence').all().filter((s) => /\b(kill|murder|suicide|dead|naked|sex|rape|drunk|kiss|love you)\b/i.test(s.en) || /\b(vosotros|matar|muerto|coger)\b/i.test(s.es));
+if (odd.length) {
+  bad++;
+  console.log(`WRONG texts that shouldn't be texts: ${odd.slice(0, 5).map((s) => s.es).join(' / ')}`);
+}
 const info = await dict.info();
-console.log(`dictionary: ${info.words} words, ${info.forms} forms, ${info.sentences} sentences, ${info.english || 0} English index rows, built ${info.built} from ${info.sourceCommit?.slice(0, 10)}`);
+console.log(`dictionary: ${info.words} words, ${info.forms} forms, ${info.sentences} sentences, ${info.texts || 0} texts, ${info.english || 0} English index rows, built ${info.built} from ${info.sourceCommit?.slice(0, 10)}`);
 if (bad) {
   console.log(`${bad} wrong`);
   process.exit(1);

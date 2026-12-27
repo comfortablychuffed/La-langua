@@ -24,6 +24,7 @@ import * as es from '../../src/lang/es/index.js';
 import { lines } from './sources.mjs';
 import { SCHEMA, INDEXES } from './schema.mjs';
 import { englishRows } from '../../src/core/english-index.js';
+import { asText, isVosotros, hasName, TEXT_MAX_COST, TEXTS_EACH, TEXT_RANK, TOO_ALIKE } from './chat.mjs';
 
 const dataDir = process.argv[2];
 const outPath = process.argv[3] || 'dist-dict/es.db';
@@ -233,13 +234,35 @@ log(`${[...ordered].filter((l) => l.fam).length} words with a family`);
 
 // ---- 6. example sentences ---------------------------------------------------------------------------
 
-log('choosing example sentences');
+log('choosing example sentences, and texts for the notifications');
 const best = new Map(); // id -> [{cost, idx, form}]
+const texts = new Map(); // id -> {q: [{cost, idx, form, words}], c: [...]}
 const sentences = [];
+// little words the frequency list counts under another part of speech have no rank of their own:
+// they're common, not rare
+const LITTLE = new Set(['art', 'det', 'pron', 'prep', 'conj', 'contraction', 'num']);
+const rankOf = (l) => l.rank ?? (LITTLE.has(l.pos) ? 0 : 30000);
+// the persons each form of a verb can be: "tienes" -> 2s
+const personMemo = new Map();
+function personsOf(tag) {
+  const l = (byWord.get(tag.lemma) || []).find((x) => x.pos === 'verb');
+  const vi = l && verbInfo.get(l.id);
+  if (!vi) return [];
+  let m = personMemo.get(l.id);
+  if (!m) {
+    personMemo.set(l.id, (m = new Map()));
+    for (const [slot, list] of Object.entries(vi.c.forms)) {
+      const p = slot.split('.')[1];
+      if (p) for (const f of list) m.set(f, [...(m.get(f) || []), p]);
+    }
+  }
+  return m.get(tag.form) || [];
+}
 const TATOEBA = /#(\d+) \([^)]*\) & #(\d+)/;
 await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
   const n = words(s.es).length;
   if (n < 2 || n > 16 || s.es.length > 110 || s.en.length > 120) return;
+  const known = words(s.es).map((w) => fold(w.word));
   // the words: base word and part of speech -> our rows
   const found = [];
   let hardest = 0;
@@ -250,7 +273,7 @@ await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
     const l = same.find((x) => x.pos === pos) || (['art', 'det', 'pron', 'adj', 'adv', 'conj', 'prep', 'num', 'contraction'].includes(pos) ? same[0] : null) || null;
     if (!l) continue;
     found.push([l, t.form]);
-    if (!['de', 'que', 'la', 'el', 'y', 'a', 'en', 'un', 'una'].includes(t.lemma)) hardest = Math.max(hardest, l.rank ?? 30000);
+    hardest = Math.max(hardest, rankOf(l));
   }
   if (!found.length) return;
   const cost =
@@ -258,8 +281,39 @@ await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
     (n > 10 ? (n - 10) * 1500 : 0) +
     (n < 4 ? 2500 : 0) +
     (s.esLevel >= 5 ? 0 : 3000) +
-    (s.enLevel >= 5 ? 0 : 1500);
+    (s.enLevel >= 5 ? 0 : 1500) +
+    (isVosotros(s) ? 6000 : 0) +
+    (hasName(s) ? 2500 : 0);
   let idx = -1;
+  const keep = () => {
+    if (idx < 0) {
+      const m = TATOEBA.exec(s.credit);
+      sentences.push({ es: s.es, en: s.en, tid: m ? Number(m[2]) : null });
+      idx = sentences.length - 1;
+    }
+    return idx;
+  };
+  const text = asText(s, { n, hardest: 0, slotsOf: personsOf });
+  if (text) {
+    for (const [l, form] of found) {
+      if ((l.rank ?? 1e9) > TEXT_RANK) continue;
+      // how hard it is besides the word it's for
+      const rest = Math.max(0, ...found.filter(([x]) => x !== l).map(([x]) => rankOf(x)));
+      if (!texts.has(l.id)) texts.set(l.id, { q: [], c: [] });
+      const list = texts.get(l.id)[text.q ? 'q' : 'c'];
+      const c = text.cost + Math.min(20000, rest) + (list.some((x) => x.form === form) ? 900 : 0);
+      if (c > TEXT_MAX_COST || (list.length >= TEXTS_EACH && c >= list[list.length - 1].cost)) continue;
+      // nearly the same sentence as one it has: only the better one stays
+      const same = list.findIndex((x) => x.words.filter((w) => known.includes(w)).length / Math.min(x.words.length, known.length) >= TOO_ALIKE);
+      if (same >= 0) {
+        if (c >= list[same].cost) continue;
+        list.splice(same, 1);
+      }
+      list.push({ cost: c, idx: keep(), form, words: known });
+      list.sort((a, b) => a.cost - b.cost);
+      if (list.length > TEXTS_EACH) list.pop();
+    }
+  }
   for (const [l, form] of found) {
     if ((l.rank ?? 1e9) > EXAMPLE_RANK) continue;
     let list = best.get(l.id);
@@ -267,19 +321,20 @@ await eachSentence(join(dataDir, 'sentences.tsv'), (s) => {
     // variety: a second sentence with the same form counts as a bit worse
     const c = cost + (list.some((x) => x.form === form) ? 1200 : 0);
     if (list.length >= EXAMPLES && c >= list[list.length - 1].cost) continue;
-    if (idx < 0) {
-      const m = TATOEBA.exec(s.credit);
-      sentences.push({ es: s.es, en: s.en, tid: m ? Number(m[2]) : null });
-      idx = sentences.length - 1;
-    }
-    list.push({ cost: c, idx, form });
+    list.push({ cost: c, idx: keep(), form });
     list.sort((a, b) => a.cost - b.cost);
     if (list.length > EXAMPLES) list.pop();
   }
 });
 const usedSentences = new Map(); // old index -> new id
 for (const list of best.values()) for (const x of list) if (!usedSentences.has(x.idx)) usedSentences.set(x.idx, usedSentences.size + 1);
-log(`${usedSentences.size} sentences for ${best.size} words`);
+log(`${usedSentences.size} example sentences for ${best.size} words`);
+let textRows = 0;
+for (const { q, c } of texts.values()) for (const x of [...q, ...c]) {
+  textRows++;
+  if (!usedSentences.has(x.idx)) usedSentences.set(x.idx, usedSentences.size + 1);
+}
+log(`${textRows} texts for ${[...texts.values()].filter((t) => t.q.length || t.c.length).length} words; ${usedSentences.size} sentences in all`);
 
 // ---- 7. write the database --------------------------------------------------------------------------
 
@@ -315,6 +370,8 @@ for (const [idx, id] of usedSentences) {
 }
 const insE = db.prepare('INSERT OR IGNORE INTO example VALUES (?,?,?,?)');
 for (const [lid, list] of best) list.forEach((x, i) => insE.run(lid, usedSentences.get(x.idx), x.form, i));
+const insT = db.prepare('INSERT OR IGNORE INTO txt VALUES (?,?,?,?,?)');
+for (const [lid, t] of texts) for (const k of ['q', 'c']) t[k].forEach((x, i) => insT.run(lid, usedSentences.get(x.idx), x.form, k === 'q' ? 1 : 0, i));
 // English to Spanish: each meaning's English words -> the word
 const insEn = db.prepare('INSERT OR IGNORE INTO en VALUES (?,?,?,?)');
 let enRows = 0;
@@ -334,13 +391,14 @@ try {
 }
 const meta = {
   lang: 'es',
-  schema: '2',
+  schema: '3',
   built: new Date(process.env.SOURCE_DATE_EPOCH ? Number(process.env.SOURCE_DATE_EPOCH) * 1000 : Date.now()).toISOString().slice(0, 10),
   source: 'github.com/doozan/spanish_data',
   sourceCommit: dataCommit,
   words: String(ordered.length),
   forms: String(formRows.size),
   sentences: String(usedSentences.size),
+  texts: String(textRows),
   english: String(enRows),
   credits: 'Meanings and word forms: Wiktionary contributors (CC BY-SA). Example sentences: Tatoeba (CC BY 2.0 FR). Word frequency: Hermit Dave, FrequencyWords (CC BY-SA 4.0). Prepared by Jeff Doozan, spanish_data (CC BY 4.0).',
   checks: JSON.stringify(stats),

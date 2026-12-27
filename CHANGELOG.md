@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.4.0
+
+- **Tapping a practice notification opens that question**, answer hidden, instead of the word's
+  page. Back out without answering and the notification is still there, so an accidental tap
+  doesn't cost the practice. Answer it in the app and the notification goes.
+- **Better messages in text-style practice.** They now come from real sentences, picked because
+  they read like a text from someone: short, everyday, asking you something or saying something
+  about the sender, with nothing alarming, flirty or political for your lock screen. No more
+  words dropped into ready-made questions ("¿Con quién te gustaría exigir este fin?"). Each
+  word keeps up to eight (four questions, four comments). A word without a good sentence gets a
+  phrase that asks you to use it. No prompt pack needed.
+- **Weird.** A button on each message, in the notification and in the app: it won't be sent
+  again, and another one takes its place. Settings → Your replies lists them, to bring back.
+- **Study settings from research, all of them editable**: 5 new cards a day; a new card comes back
+  the same day until it's been right 3 times, then once more the next morning, then it's spaced
+  out; By ear cards on; Remember at 90%. Updating switches to them once (Home says what changed,
+  with Undo). Settings → Practice changes any of them, or puts them all back.
+- "New words a day" is now called **New cards a day**, which is what it always counted. New
+  words and the other cards of words you've started take turns.
+- **Notifications keep the schedule while the app is closed**: a word due tomorrow morning waits
+  for tomorrow morning, and a new card comes back until it's had its right answers for the day.
+- **Share words as a QR code.** A list → ⋮ → Share as a QR code (or the code button on a word);
+  on the other phone, Words → Scan someone's words. It shows the words first, with what the
+  dictionary says about each, and adds only the ones picked. About 50 words fit in a code; longer
+  lists take a few. A code holds just the words: no progress, notes or reminders. The photo is
+  taken with the phone's camera app (La Langua has no camera permission), read on the phone and
+  deleted.
+- **Natural translations of sentences, offline**, if you install the separate Offline Translator
+  app: a sentence or phrase you look up also shows how you'd really say it, next to the
+  word-by-word reading, and an English phrase shows in Spanish. La Langua still has no internet
+  permission; it hands over only text you look up, and only to the copy signed by that app's
+  makers. Settings → Natural translations.
+- Dictionary examples prefer sentences without names, and Latin American forms over Spain's.
+
 ## 0.3.0
 
 - **Word by word.** Select a whole sentence or a phrase and La Langua reads it literally under

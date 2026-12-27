@@ -3,8 +3,9 @@
 // Text-style practice: a message that uses one of your words arrives like a text ("¿Ya pagaste
 // la cuenta?") and you answer it right in the notification. Nothing is graded; your replies are
 // kept to look over later (export them as a CSV). The messages come from prompt packs you
-// import (written for your words, for example by Claude from a list you export), then from the
-// dictionary's example sentences, then from everyday templates.
+// import (written by you or anyone else for your words), then from real sentences in the
+// dictionary picked because they read like a text, and only when a word has neither, from a few
+// everyday phrases that ask you to use it. One you mark Weird isn't sent again.
 
 import { parseCsv, toCsv } from './csv.js';
 
@@ -75,31 +76,28 @@ export function repliesCsv(replies) {
 
 /**
  * A message for a word in a style (question / comment): {text, promptId, from, english,
- * source: pack | example | template}. prompts: the word's prompt-pack rows; examples: its
- * example sentences [{es, en}].
+ * source: pack | text | template}, or null when nothing fits. prompts: the word's prompt-pack
+ * rows; texts: real sentences for it [{es, en, q (a question)}]; lib: to leave out the ones
+ * marked weird and take turns between the rest; template: false leaves the phrases out.
  */
-export function messageFor(lang, word, style, { prompts = [], examples = [], rnd = Math.random } = {}) {
+export function messageFor(lang, word, style, { prompts = [], texts = [], lib = null, template = true, rnd = Math.random } = {}) {
   const pick = (list) => list[Math.floor(rnd() * list.length)];
-  const mine = prompts.filter((p) => p.style === style);
-  if (mine.length) {
-    const least = Math.min(...mine.map((p) => p.used || 0));
-    const p = pick(mine.filter((x) => (x.used || 0) === least));
-    return { text: p.message, promptId: p.id, from: p.from || '', english: p.english || '', source: 'pack' };
-  }
-  const ex = examples.filter((e) => e && e.es && (style === 'question') === /\?\s*$/.test(e.es));
-  if (ex.length) {
-    const e = pick(ex);
-    return { text: e.es, promptId: '', from: '', english: e.en || '', source: 'example' };
-  }
+  // not the weird ones; of the rest, one of those answered least often
+  const choose = (list, textOf, usedOf = () => 0) => {
+    const ok = list.map((x) => ({ x, r: lib?.textRecord(textOf(x)) || null })).filter((o) => !o.r?.weird);
+    if (!ok.length) return null;
+    const used = ok.map((o) => Math.max(usedOf(o.x), o.r?.used || 0));
+    const least = Math.min(...used);
+    return pick(ok.filter((_, i) => used[i] === least)).x;
+  };
+  const p = choose(prompts.filter((x) => x.style === style), (x) => x.message, (x) => x.used || 0);
+  if (p) return { text: p.message, promptId: p.id, from: p.from || '', english: p.english || '', source: 'pack' };
+  const t = choose(texts.filter((x) => x && x.es && !!x.q === (style === 'question')), (x) => x.es);
+  if (t) return { text: t.es, promptId: '', from: '', english: t.en || '', source: 'text' };
   const T = lang.MESSAGE_TEMPLATES?.[style];
-  if (!T || !lang.fillTemplate) return null;
-  const multi = /\s/.test(word.text.trim());
-  const pos = multi ? 'any' : ['verb', 'noun', 'adj'].includes(word.pos) ? word.pos : 'any';
-  const list = rnd() < 0.25 ? T.any : T[pos] || T.any;
-  const the = word.pos === 'noun' ? lang.article?.(word.g, word.text) || '' : '';
-  const arts = word.pos === 'noun' ? lang.articlesFor?.(word.g, word.text) : null;
-  const text = lang.fillTemplate(pick(list), { word: word.text.trim(), the, a: arts ? arts.a[0] : '', refl: style === 'question' ? 'te' : 'me' });
-  return { text, promptId: '', from: '', english: '', source: 'template' };
+  if (!template || !T || !lang.fillTemplate) return null;
+  const filled = choose(T.map((x) => lang.fillTemplate(x, word.text.trim())), (x) => x);
+  return filled ? { text: filled, promptId: '', from: '', english: '', source: 'template' } : null;
 }
 
 /** Who a message is from: a name from the language's list. */

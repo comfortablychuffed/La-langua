@@ -45,15 +45,20 @@ test('spaced repetition (FSRS): got it spaces it out, a miss brings it back in 1
   assert.ok(a.ivl > b.ivl);
 });
 
-test('a new word starts with its meaning card; the rest wait', async () => {
+test('a new word starts with its meaning card; the rest wait until it is through its first day', async () => {
   const L = await lib();
+  L.setSettings({ modes: { ear: false } });
   const w = L.addWord({ text: 'pagar', meaning: 'to pay', pos: 'verb' });
   assert.deepEqual(L.newCards().map((c) => c.mode), ['meaning']);
   const ids = buildSession(L, { kind: 'mixed' });
   assert.deepEqual(ids, [`${w.id}:meaning`]);
   L.answer(ids[0], true);
+  assert.deepEqual(L.newCards(), []); // right once: two more today, then the next card
+  L.answer(ids[0], true);
+  L.answer(ids[0], true);
   assert.deepEqual(L.newCards().map((c) => c.mode), ['say']);
-  assert.equal(L.day().reviewed, 1);
+  assert.equal(L.day().reviewed, 3);
+  assert.equal(L.day().newSeen, 1);
   assert.equal(L.streak(), 1);
 });
 
@@ -70,7 +75,7 @@ test('what a card shows', async () => {
 
 test('notification questions and answers', async () => {
   const L = await lib();
-  L.setSettings({ quiz: { on: true, types: { meaning: true, say: true, ear: false, conj: true } } });
+  L.setSettings({ dayOne: 1, quiz: { on: true, types: { meaning: true, say: true, ear: false, conj: true } } });
   const w = L.addWord({ text: 'pagar', lemma: 'pagar', meaning: 'to pay', pos: 'verb', posLabel: 'verb', conj: '{{es-conj}}', example: { es: 'Pagué la cuenta.', en: 'I paid the bill.', note: 'pagué = yo · preterite' }, keyForms: 'pago · pagué · pagaré · pagado' });
   const q = buildQueue(L, es, { rnd: () => 0.3 });
   const first = q.find((x) => x.kind === 'meaning');

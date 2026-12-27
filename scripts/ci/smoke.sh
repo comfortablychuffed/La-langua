@@ -4,16 +4,20 @@
 # Runs the release APK on an Android emulator in CI and tries what can't be tested off a phone:
 # the app starts (with no internet permission), the look-up popup from a text selection, and
 # Circle to look up: the bubble, the frozen screen, a circle drawn around a word, the popup with
-# what was circled, Add; then holding the volume button; then practice in notifications: a
-# text-style message answered in the notification, an answer typed into one, and the replies
-# back in the app; and that the home-screen widget is offered. It reports what it saw: notes on the
-# run's page, and in the run's log La Langua's own log, Android's crash log and screenshots
+# what was circled, Add; then holding the volume button; then practice in notifications: tapping
+# one opens its question and leaves it there, a text-style message marked Weird and another
+# answered in the notification, an answer typed into one, and the replies back in the app; that
+# the home-screen widget is offered; scanning a QR code (a photo with the camera app, and a
+# picture of a code); and the link to Offline Translator, the real one, after refusing a copy
+# signed by someone else. It reports what it saw: notes on the run's page, and in the run's log La Langua's own log, Android's crash log and screenshots
 # (base64 JPEGs between "=====SHOT name=====" and "=====END=====").
 # It never fails the run: an emulator isn't a phone, so it informs, it doesn't block a release.
-#   bash scripts/ci/smoke.sh path/to/app.apk
+#   bash scripts/ci/smoke.sh path/to/app.apk [picture of a QR code] [folder from translator.py]
 
 set +e
 APK="$1"
+QR="$2"
+OT="$3"
 PKG=org.lalangua.app
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${RUNNER_TEMP:-/tmp}/smoke"
@@ -250,6 +254,16 @@ reply_in_notification() {  # $1: button text, $2: text to type (spaces as %s), $
   if [ "$(saved "$3")" -gt "$n0" ]; then return 0; fi
   return 1
 }
+posted() { adb shell cmd notification list 2> /dev/null | grep -q "$PKG|4100"; }
+tap_notification() {  # $1: a button on it; taps the notification itself, above the button
+  adb shell cmd statusbar expand-notifications
+  sleep 3
+  dump
+  local hit
+  hit=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" "^($1|${1^^})\$") || { adb shell cmd statusbar collapse; return 1; }
+  read -r _ t _ _ _ <<< "$hit"
+  adb shell input tap 540 $((t - 90))
+}
 adb shell am start -W -n $PKG/.MainActivity
 sleep 4
 tap_text '^Back$' && sleep 2
@@ -264,6 +278,32 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
     sleep 1
   done
   sleep 4
+  # tapping it opens the same message in the app, and it stays in the notifications
+  if tap_notification Reply; then
+    sleep 4
+    dump
+    shot 15b-tapped-message
+    if texts | grep -q 'Reply in Spanish'; then note "Tapped the message: it opened in the app: $(texts | head -6 | cut -c1-200)"; else warn "Tapped the message, but the app shows: $(texts | cut -c1-240)"; fi
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    if posted; then note "Backed out without answering: the notification is still there"; else warn "The notification went away without an answer"; fi
+  else
+    warn "Couldn't tap the message notification"
+  fi
+  # Weird: that one is retired, another takes its place
+  n0=$(saved 'Practice question: msg')
+  adb shell cmd statusbar expand-notifications
+  sleep 3
+  if tap_text '^(Weird|WEIRD)$'; then
+    sleep 3
+    dump
+    shot 15c-after-weird
+    if [ "$(saved 'Marked weird')" -gt 0 ] && [ "$(saved 'Practice question: msg')" -gt "$n0" ]; then note "Weird: retired, and another message came: $(texts | head -14 | tr '\n' '|' | cut -c1-200)"; else warn "Weird: $(applog | tail -4 | tr '\n' '|')"; fi
+  else
+    warn "No Weird button: $(texts | head -14 | tr '\n' '|' | cut -c1-200)"
+  fi
+  adb shell cmd statusbar collapse
+  sleep 1
   if reply_in_notification Reply 'Si,%sya%sla%spague%sayer' 'Reply saved'; then
     note "A text-style message: the reply typed in the notification was saved"
   else
@@ -288,6 +328,30 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   note "The notification after the typed answer: $(texts | head -10 | tr '\n' '|' | cut -c1-240)"
   adb shell cmd statusbar collapse
   sleep 2
+  # a card: tapped, backed out of, tapped again and answered in the app
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 3
+  tap_text '^Card$' || { adb shell input swipe 540 1900 540 900 300; sleep 1; tap_text '^Card$'; }
+  sleep 4
+  if tap_notification Reveal; then
+    sleep 4
+    dump
+    shot 17b-tapped-card
+    if texts | grep -q 'Show' && ! texts | grep -q 'Got it'; then note "Tapped a card's notification: its question, answer hidden: $(texts | head -8 | cut -c1-160)"; else warn "Tapped a card's notification, but the app shows: $(texts | cut -c1-240)"; fi
+    adb shell input keyevent KEYCODE_BACK
+    sleep 2
+    if posted; then note "Backed out: the card's notification is still there"; else warn "The card's notification went away without an answer"; fi
+    if tap_notification Reveal && sleep 4 && tap_text '^Show$' && sleep 2 && tap_text '^Got it$'; then
+      sleep 3
+      shot 17c-answered-in-app
+      if posted; then warn "Answered in the app, but the notification is still there"; else note "Answered in the app: the notification is gone"; fi
+      tap_text '^Done$' && sleep 1
+    else
+      warn "Couldn't answer the tapped card in the app: $(texts | cut -c1-240)"
+    fi
+  else
+    warn "Couldn't tap the card's notification"
+  fi
   # back in the app: the reply is in Your replies
   adb shell am start -W -n $PKG/.MainActivity
   sleep 5
@@ -307,6 +371,121 @@ else
   warn "Couldn't reach Notification practice in the app: $(texts | cut -c1-300)"
 fi
 if adb shell dumpsys appwidget 2> /dev/null | grep -q "org.lalangua.app/.Widget\|org.lalangua.app.Widget"; then note "The home-screen widget is offered to the launcher"; else warn "The home-screen widget isn't listed by Android"; fi
+
+# ---- 6. scanning a QR code: a photo with the camera app, then a picture of a code ---------------
+to_scan() {
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 3
+  for _ in 1 2 3; do tap_text '^Back$' || break; sleep 1; done
+  tap_text '^Words$' && sleep 2
+  for _ in 1 2 3; do
+    tap_text '^Scan someone' && { sleep 2; return 0; }
+    adb shell input swipe 540 1800 540 900 300
+    sleep 1
+  done
+  return 1
+}
+if to_scan && tap_text '^Take a photo of it'; then
+  sleep 8
+  dump
+  shot 19-camera
+  note "The camera app opened without a camera permission in La Langua: $(adb shell dumpsys activity activities 2> /dev/null | grep -m1 -oE 'topResumedActivity=.*' | cut -c1-120)"
+  for _ in 1 2 3; do tap_text '^(NEXT|Next|OK|Got it|While using the app|WHILE USING THE APP|Continue|CONTINUE)$' && sleep 2; done
+  tap_text '^(Shutter|Shutter button|Take photo|Take picture)$' || adb shell input keyevent KEYCODE_CAMERA
+  sleep 5
+  shot 20-photo-taken
+  tap_text '^(Done|DONE|Accept|OK|Confirm)$'
+  sleep 8
+  dump
+  shot 21-after-photo
+  if applog | tail -12 | grep -q 'no code in the picture'; then note "The photo came back and was read (no code in it, as expected)"; else warn "The photo didn't come back: $(texts | cut -c1-200) / $(applog | tail -4 | tr '\n' '|')"; fi
+else
+  warn "Couldn't reach Scan: $(texts | cut -c1-240)"
+fi
+if [ -f "$QR" ]; then
+  adb shell mkdir -p /sdcard/Pictures
+  adb push "$QR" /sdcard/Pictures/qr.png > /dev/null
+  adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/qr.png > /dev/null 2>&1
+  sleep 3
+  if to_scan && tap_text '^Choose a picture'; then
+    sleep 7
+    dump
+    shot 22-picker
+    if tap_text '(Photo|Image|Foto|Media).* (taken|tomada)'; then
+      sleep 10
+      dump
+      shot 23-words-from-code
+      if texts | grep -q 'Add 3 words'; then
+        note "Read the QR code: $(texts | cut -c1-260)"
+        tap_text 'Add 3 words' && sleep 3
+        dump
+        shot 24-words-added
+        if texts | grep -q 'From a friend (shared)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
+      else
+        warn "The QR code wasn't read: $(texts | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
+      fi
+    else
+      warn "No picture in the picker: $(texts | cut -c1-240)"
+    fi
+  else
+    warn "Couldn't reach Scan again: $(texts | cut -c1-240)"
+  fi
+fi
+
+# ---- 7. Offline Translator: a copy signed by someone else is refused, the real one translates ------
+to_translator() {
+  adb shell am force-stop $PKG
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 8
+  tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Natural translations' && sleep 4
+}
+OTP=dev.davidv.translator
+if [ -f "$OT/translator.apk" ]; then
+  SIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+  keytool -genkeypair -keystore "$OUT/other.jks" -storepass password -alias other -keyalg RSA -dname CN=Other -validity 30 > /dev/null 2>&1
+  "$SIGNER" sign --ks "$OUT/other.jks" --ks-pass pass:password --out "$OUT/copy.apk" "$OT/translator.apk" > /dev/null 2>&1
+  if adb install "$OUT/copy.apk" > "$OUT/install.txt" 2>&1; then
+    to_translator
+    dump
+    shot 25-translator-copy
+    if texts | grep -q 'Not the original app'; then note "A translator signed by someone else is refused"; else warn "With a translator signed by someone else: $(texts | cut -c1-240)"; fi
+    adb uninstall $OTP > /dev/null 2>&1
+  else
+    warn "The re-signed copy didn't install: $(tail -1 "$OUT/install.txt" | cut -c1-200)"
+  fi
+  if adb install "$OT/translator.apk" > "$OUT/install.txt" 2>&1; then
+    # its Spanish files, where it keeps them
+    adb shell "mkdir -p /data/data/$OTP/files/bin"
+    adb push "$OT"/files/bin/. /data/data/$OTP/files/bin/ > /dev/null
+    adb shell "chown -R \$(stat -c %u:%g /data/data/$OTP) /data/data/$OTP/files && restorecon -RF /data/data/$OTP"
+    to_translator
+    dump
+    note "Offline Translator: $(texts | grep -oE '(Installed \([^)]*\)|Not installed|Not the original app)[^|]*\|[^|]*' | head -1)"
+    adb logcat -c
+    if tap_text '^Translate$'; then
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 4
+        dump
+        texts | grep -q 'Translating' || break
+      done
+      shot 26-translated
+      note "¿Ya pagaste la cuenta? -> $(texts | grep -oE 'Translate\|[^|]*' | head -1 | cut -c11-)"
+    else
+      warn "No Translate button: $(texts | cut -c1-240)"
+    fi
+    adb shell "am start -W -a android.intent.action.PROCESS_TEXT -t text/plain --es android.intent.extra.PROCESS_TEXT '¿Me puedes prestar tu bicicleta por un par de días?' -n $PKG/.PopupActivity"
+    sleep 14
+    dump
+    shot 27-popup-translation
+    if texts | grep -q 'In English'; then note "The popup: $(texts | grep -oE 'Literally:.*' | cut -c1-240)"; else warn "No translation in the popup: $(texts | cut -c1-300) / $(applog | tail -4 | tr '\n' '|')"; fi
+    echo "::group::Offline Translator's log"
+    adb logcat -d | grep -iE "AidlTranslationService|translator|slimt|ndk_translation|houdini" | tail -60
+    echo "::endgroup::"
+  else
+    warn "Offline Translator didn't install on the emulator: $(tail -1 "$OUT/install.txt" | cut -c1-200)"
+  fi
+fi
 
 # ---- what happened --------------------------------------------------------------------------------
 crashes=$(adb logcat -d -b crash | grep -c "FATAL EXCEPTION")

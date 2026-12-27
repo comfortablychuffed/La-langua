@@ -159,6 +159,44 @@ public final class CoreTest {
         tl.ack(te.get(1).seq);
         check(tl.add(3000, "comment", null, "w", "x", "k", "", "m", "t").seq == te.get(1).seq + 1, "numbers keep growing after it's emptied");
 
+        // ---- the order of questions while the app is closed
+        TimeZone den = TimeZone.getTimeZone("America/Denver");
+        Calendar eve = Calendar.getInstance(den);
+        eve.clear();
+        eve.set(2026, Calendar.DECEMBER, 28, 20, 0);
+        long now8 = eve.getTimeInMillis();
+        long hour = 3600000L;
+        long four = now8 + 8 * hour;
+        check(QuizQueue.dayEnd(now8, den) == four, "a practice day ends at 4 in the morning");
+        check(QuizQueue.dayEnd(now8 + 5 * hour, den) == four && QuizQueue.dayEnd(four, den) == four + 24 * hour, "at 1 in the morning it's still the evening before");
+        check(QuizQueue.next(new long[] { four, 0, 0 }, 0, now8) == 1, "a word for tomorrow morning is skipped tonight");
+        check(QuizQueue.next(new long[] { four, 0, 0 }, 0, four) == 0, "and asked first once it's morning");
+        check(QuizQueue.next(new long[] { four, four - hour, Long.MAX_VALUE }, 2, now8) == 1, "nothing ready: the one that's soonest");
+        check(QuizQueue.next(new long[] {}, 0, now8) == -1 && QuizQueue.next(new long[] { Long.MAX_VALUE }, 0, now8) == -1, "nothing to ask");
+        // waiting: W (tomorrow); then A, B, C. Asked one after another, W stays next in line
+        java.util.List<String> qq = new java.util.ArrayList<>(java.util.Arrays.asList("W", "A", "B", "C"));
+        int qpos = 0;
+        StringBuilder asked = new StringBuilder();
+        for (int i = 0; i < 6; i++) {
+            long[] fr = new long[qq.size()];
+            for (int k = 0; k < fr.length; k++) fr[k] = qq.get(k).equals("W") ? four : 0;
+            int at = QuizQueue.next(fr, qpos % qq.size(), i < 4 ? now8 : four);
+            asked.append(qq.get(at));
+            qpos = QuizQueue.take(qq, at, qpos % qq.size());
+        }
+        check("ABCAWB".equals(asked.toString()), "a full round, then around again; tomorrow's word when it's tomorrow: " + asked);
+        QuizQueue.Again ag = QuizQueue.after(true, 3, 0, true, now8, den);
+        check(ag != null && ag.need == 2 && ag.needBy == four && ag.from == now8 + QuizQueue.SOON && ag.after == 1, "a new card, right once: two more today");
+        ag = QuizQueue.after(false, 2, four, true, now8, den);
+        check(ag.need == 2 && ag.after == 3 && ag.morning, "missed: back after three others, still two to go");
+        ag = QuizQueue.after(true, 1, four, true, now8, den);
+        check(ag.from == four && ag.need == 0 && ag.after == 0 && !ag.morning, "right often enough: back the next morning");
+        check(QuizQueue.after(true, ag.need, ag.needBy, ag.morning, four + hour, den) == null, "and that's it until the app says so");
+        check(QuizQueue.after(true, 2, four, true, four + hour, den) == null, "its first day over: once is enough");
+        check(QuizQueue.after(true, 0, 0, false, now8, den) == null && QuizQueue.after(false, 0, 0, false, now8, den).need == 0, "any other card: only a miss comes back");
+        check(QuizQueue.after(true, 1, 0, false, now8, den) == null, "with both switched off, as before");
+        check("w_1:say#2".equals(QuizQueue.againKey("w_1:say")) && "w_1:say#3".equals(QuizQueue.againKey("w_1:say#2")) && "conj:x:pret.1s#2".equals(QuizQueue.againKey("conj:x:pret.1s")), "a question asked again has its own key");
+
         if (failures > 0) {
             System.out.println(failures + " failed");
             System.exit(1);

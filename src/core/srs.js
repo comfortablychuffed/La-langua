@@ -11,6 +11,11 @@
 // remembering falls to the retention target (90% unless changed in Settings). Missed: back in
 // 10 minutes in the app, with the stability cut. Cards practiced before FSRS keep their
 // progress: their interval becomes the stability (see migrateCard).
+//
+// The first day is different: a new card comes back the same day until it's been right a few
+// times (3 unless changed), and once more the next morning; only then does FSRS space it out.
+// That's successive relearning (Rawson & Dunlosky 2011: about three right answers at first,
+// then spaced reviews, keeps the most for the practice it takes), with a night in between.
 
 import { DAY, MIN, HOUR, startOfDay } from './util.js';
 
@@ -30,6 +35,8 @@ const GOOD = 3;
 const EASY = 4;
 // a review day starts at 4 in the morning, so a word due "tomorrow" is ready over breakfast
 const DAY_START = 4 * HOUR;
+/** Missed, or a new card right but not often enough yet: how soon it may come back. */
+export const SOON = 10 * MIN;
 
 const clamp = (x, lo, hi) => Math.min(Math.max(x, lo), hi);
 
@@ -151,14 +158,41 @@ export function migrateCard(card) {
   return c;
 }
 
+/** The review day a time belongs to (it starts at 4 in the morning, not at midnight). */
+function reviewDay(ms) {
+  return startOfDay(ms - DAY_START);
+}
+
+/** Still being learned for the first time: new, or practiced but never spaced out yet. */
+export function isFirstLearning(card) {
+  return card.state === 'new' || (card.state === 'learning' && !card.lapses);
+}
+
+/** When the practice day of a time ends: the next 4 in the morning. */
+export function dayEnd(ms) {
+  return startOfDay(reviewDay(ms) + DAY + 2 * HOUR) + DAY_START;
+}
+
+/**
+ * On its first day, how many right answers a card still needs before it's spaced out (0 once
+ * it has them, or from the second day on). dayOne: how many it needs in all.
+ */
+export function dayOneLeft(card, dayOne = 1, now = Date.now()) {
+  if (!isFirstLearning(card)) return 0;
+  if (card.state !== 'new' && card.seen && reviewDay(card.seen) !== reviewDay(now)) return 0;
+  return Math.max(0, dayOne - (card.right || 0));
+}
+
 /**
  * The card after an answer. ok: true got it, false missed. rnd: for the spread of intervals.
- * opts: {retention (0.8-0.97), maxIvl (days)}.
+ * opts: {retention (0.8-0.97), maxIvl (days), dayOne: right answers a new card needs on its
+ * first day, nextMorning: a new card comes back the next morning before it's spaced out}.
  */
-export function grade(card, ok, now = Date.now(), rnd = Math.random, { retention = 0.9, maxIvl = MAX_IVL } = {}) {
+export function grade(card, ok, now = Date.now(), rnd = Math.random, { retention = 0.9, maxIvl = MAX_IVL, dayOne = 1, nextMorning = false } = {}) {
   const c = migrateCard({ ...card });
   const g = ok ? GOOD : AGAIN;
   const first = c.state === 'new' || !(c.s > 0);
+  const early = isFirstLearning(c);
   const t = first || !c.last ? 0 : daysBetween(c.last, now);
   const next = nextState(first ? null : { s: c.s, d: c.d }, t, g);
   c.s = next.s;
@@ -168,17 +202,27 @@ export function grade(card, ok, now = Date.now(), rnd = Math.random, { retention
   if (ok) {
     c.right++;
     c.reps++;
-    const ivl = fuzzed(intervalFor(c.s, clamp(retention, 0.7, 0.99), maxIvl), t, maxIvl, rnd);
-    c.ivl = ivl;
-    c.state = 'review';
-    c.due = startOfDay(now + ivl * DAY) + DAY_START;
+    const firstDay = early && reviewDay(c.seen) === reviewDay(now);
+    if (firstDay && c.right < dayOne) {
+      // day one: right, but not often enough yet
+      c.ivl = 0;
+      c.state = 'learning';
+      c.due = now + SOON;
+    } else {
+      const ivl = fuzzed(intervalFor(c.s, clamp(retention, 0.7, 0.99), maxIvl), t, maxIvl, rnd);
+      const morning = firstDay && nextMorning && ivl > 1;
+      c.ivl = morning ? 1 : ivl;
+      c.state = 'review';
+      // the next morning is the next 4 am (practicing at 1 am, that's the same date)
+      c.due = morning ? dayEnd(now) : startOfDay(now + ivl * DAY) + DAY_START;
+    }
   } else {
     c.wrong++;
     if (c.state === 'review') c.lapses++;
     c.reps = 0;
     c.ivl = 0;
     c.state = 'learning';
-    c.due = now + 10 * MIN;
+    c.due = now + SOON;
   }
   delete c.ease;
   return c;

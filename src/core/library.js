@@ -2,11 +2,11 @@
 //
 // The word library: words, the lists they're in, their practice cards, the look-up history,
 // settings and daily counts, and what practice needs besides: replies to text-style messages,
-// prompt packs, words marked known, mix-ups and memory hooks. Everything the screens change
-// goes through here.
+// prompt packs, texts marked weird, words marked known, mix-ups and memory hooks. Everything
+// the screens change goes through here.
 
 import { uid, dayKey, DAY } from './util.js';
-import { newCard, grade, cardId, isDue, isStruggling, isSettled, migrateCard, MODES } from './srs.js';
+import { newCard, grade, cardId, isDue, isStruggling, isSettled, migrateCard, dayOneLeft, MODES } from './srs.js';
 import { alikeIn } from './alike.js';
 
 export const FOUND = 'found'; // the list words captured from other apps go to
@@ -18,17 +18,30 @@ export const SMART = {
   lookedup: 'Looked up 3+ times',
   mixups: 'Mix-ups',
 };
-const SCHEMA = 2;
+const SCHEMA = 3; // 2: FSRS, dictation cards; 3: the study defaults of 0.4.0
+
+/**
+ * How practice is set up unless changed, from what studies of learning words find: few new cards
+ * a day (each one means about ten reviews later), three right answers on the first day and a
+ * check the next morning (successive relearning), recalling the Spanish by typing it (which
+ * helps understanding it too), hearing it, and look-alikes apart. All of it can be changed.
+ */
+export const STUDY_DEFAULTS = {
+  newPerDay: 5,
+  retention: 0.9, // FSRS: review when the chance of remembering falls to this
+  dayOne: 3, // right answers a new card needs on its first day
+  nextMorning: true, // a new card comes back the next morning
+  typeSay: true, // type the Spanish on "say it" cards
+  spaceAlike: true, // a new word waits while a look-alike is being learned
+  modes: { meaning: true, say: true, ear: true },
+};
 
 export const DEFAULT_SETTINGS = {
   lang: 'es',
-  newPerDay: 10,
+  ...STUDY_DEFAULTS,
+  modes: { ...STUDY_DEFAULTS.modes, write: false },
   sessionSize: 20,
-  retention: 0.9, // FSRS: review when the chance of remembering falls to this
-  modes: { meaning: true, say: true, ear: false, write: false },
-  typeSay: true, // type the Spanish on "say it" cards
   needArticle: true, // nouns typed with el/la/un/una
-  spaceAlike: true, // a new word waits while a look-alike is being learned
   dictation: { sentences: false }, // dictation: the example sentence instead of the word
   persons: { vos: false, vosotros: false },
   voice: { rate: 0.95, autoPlay: true },
@@ -59,6 +72,8 @@ export const DEFAULT_SETTINGS = {
     typing: true,
     weak: true,
   },
+  // natural translations of sentences from the Offline Translator app, when it's on the phone
+  translate: { on: true },
   listen: { rate: 0.9, english: true, sentence: true, gap: 1.5, repeat: 1, loop: false, listId: 'all', order: 'due' },
   firstRunDone: false,
 };
@@ -73,6 +88,16 @@ function merge(base, over) {
 
 const lower = (s) => String(s || '').toLowerCase();
 
+/** What makes two texts the same: their words, without case, accents or punctuation. */
+export function textKey(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
 export class Library {
   constructor(store, { now = () => Date.now() } = {}) {
     this.store = store;
@@ -84,15 +109,22 @@ export class Library {
 
   /**
    * Brings data from an older version up to date (once): practice cards get their FSRS memory
-   * state from their interval (srs.migrateCard), and every word gets a dictation card.
+   * state from their interval (srs.migrateCard), every word gets a dictation card, and the study
+   * settings start from the new defaults (studyNotice says what changed, for Home to show).
    */
   migrate({ force = false } = {}) {
-    if (!force && (this.store.kv('schema') || 1) >= SCHEMA) return;
+    const from = this.store.kv('schema') || 1;
+    if (!force && from >= SCHEMA) return;
     for (const c of this.store.all('cards')) {
       const m = migrateCard(c);
       if (m !== c) this.store.put('cards', m);
     }
     for (const w of this.store.all('words')) this.ensureCards(w);
+    if (from < 3 && (this.store.kv('settings') || this.store.count('words'))) {
+      const before = merge({ ...DEFAULT_SETTINGS, newPerDay: 10, dayOne: 1, nextMorning: false, modes: { ...DEFAULT_SETTINGS.modes, ear: false } }, this.store.kv('settings') || {});
+      this.useStudyDefaults();
+      this.store.kv('studyNotice', { at: this.now(), before: Object.fromEntries(Object.keys(STUDY_DEFAULTS).map((k) => [k, before[k]])) });
+    }
     this.store.kv('schema', SCHEMA);
   }
 
@@ -105,6 +137,15 @@ export class Library {
     const next = merge(this.settings(), patch);
     this.store.kv('settings', next);
     return next;
+  }
+  /** Puts the study settings back to the recommended ones; the rest stay as they are. */
+  useStudyDefaults() {
+    return this.setSettings(STUDY_DEFAULTS);
+  }
+  /** True when the study settings are the recommended ones. */
+  isStudyDefaults() {
+    const s = this.settings();
+    return Object.entries(STUDY_DEFAULTS).every(([k, v]) => (k === 'modes' ? Object.entries(v).every(([m, on]) => !!s.modes[m] === on) : s[k] === v));
   }
 
   // ---- lists -----------------------------------------------------------------------------
@@ -265,7 +306,8 @@ export class Library {
     if (!c) return null;
     const wasNew = c.state === 'new';
     const wasStruggling = this.isStruggling(c.wordId);
-    const next = grade(c, ok, at, Math.random, { retention: this.settings().retention });
+    const { retention, dayOne, nextMorning } = this.settings();
+    const next = grade(c, ok, at, Math.random, { retention, dayOne, nextMorning });
     this.store.put('cards', next);
     const add = source === 'lookup' ? null : { reviewed: 1, right: ok ? 1 : 0, newSeen: wasNew ? 1 : 0, notif: source === 'notification' || source === 'widget' ? 1 : 0 };
     if (add) this.bumpDay(at, add);
@@ -290,35 +332,55 @@ export class Library {
   }
 
   /**
-   * New cards to start, oldest words first. A word's other cards wait until its meaning card has
-   * been seen once, so a new word is met Spanish-first. With "space out look-alikes" on, a new
-   * word also waits while a word it's alike is being learned (see alike.js).
+   * New cards to start: the ways of practicing take turns (a new word's meaning, another word's
+   * "say it", another's "by ear"), so new words keep coming in while the ones you started get
+   * their other cards. Words come oldest first; for the other cards, words started in the last
+   * two weeks go before the rest. A word's other cards wait until its meaning card is through
+   * its first day, so a new word is met Spanish-first and not nine times in one evening. With
+   * "space out look-alikes" on, a new word also waits while a word it's alike is being learned
+   * (see alike.js).
    */
-  newCards({ listId = 'all', modes = this.enabledModes(), limit = Infinity, spaced = this.settings().spaceAlike } = {}) {
+  newCards({ listId = 'all', modes = this.enabledModes(), limit = Infinity, spaced = this.settings().spaceAlike, now = this.now() } = {}) {
     const words = this.listWords(listId).slice().sort((a, b) => a.addedAt - b.addedAt);
     const learning = spaced ? this.wordsBeingLearned() : [];
-    const startedNow = [];
-    const out = [];
-    for (const w of words) {
-      const fresh = this.cards(w.id).every((c) => c.state === 'new');
-      if (spaced && fresh) {
-        if (alikeIn(w, learning) || alikeIn(w, startedNow)) continue;
-      }
-      let took = false;
-      for (const m of modes) {
+    const { dayOne } = this.settings();
+    const recent = now - 14 * DAY;
+    const lanes = modes.map((m) => {
+      const later = m !== 'meaning' && modes.includes('meaning');
+      const list = [];
+      for (const w of words) {
         const c = this.card(w.id, m);
         if (!c || c.state !== 'new') continue;
-        if (m !== 'meaning' && modes.includes('meaning')) {
-          const first = this.card(w.id, 'meaning');
-          if (!first || first.state === 'new') continue;
-        }
-        out.push(c);
-        took = true;
-        if (out.length >= limit) return out;
+        const first = later ? this.card(w.id, 'meaning') : null;
+        if (later && (!first || first.state === 'new' || dayOneLeft(first, dayOne, now) > 0)) continue;
+        list.push({ w, c, seen: first?.seen || 0, fresh: this.cards(w.id).every((x) => x.state === 'new') });
       }
-      if (took && fresh) startedNow.push(w);
+      if (later) list.sort((a, b) => (b.seen >= recent) - (a.seen >= recent) || (a.seen >= recent ? a.seen - b.seen : a.w.addedAt - b.w.addedAt));
+      return { list, i: 0 };
+    });
+    const startedNow = [];
+    const out = [];
+    for (let took = true; took && out.length < limit; ) {
+      took = false;
+      for (const lane of lanes) {
+        while (lane.i < lane.list.length && out.length < limit) {
+          const { w, c, fresh } = lane.list[lane.i++];
+          if (fresh && !startedNow.includes(w)) {
+            if (spaced && (alikeIn(w, learning) || alikeIn(w, startedNow))) continue;
+            startedNow.push(w);
+          }
+          out.push(c);
+          took = true;
+          break;
+        }
+      }
     }
     return out;
+  }
+
+  /** On its first day, the right answers a card still needs (see srs.dayOneLeft). */
+  dayOneLeft(card, now = this.now()) {
+    return dayOneLeft(card, this.settings().dayOne, now);
   }
 
   /** Words practiced but not settled yet (none of their cards stays a week in memory). */
@@ -505,6 +567,33 @@ export class Library {
   markPromptUsed(id) {
     const p = this.store.get('prompts', id);
     if (p) this.store.put('prompts', { ...p, used: (p.used || 0) + 1 });
+  }
+
+  // ---- texts (messages from packs, example sentences and everyday phrases) ----------------
+
+  /** A text's record, by its words (case, accents and punctuation aside), or null. */
+  textRecord(text) {
+    return this.store.get('texts', textKey(text)) || null;
+  }
+  /** You answered this text: others get their turn before it comes again. */
+  markTextUsed(text) {
+    const id = textKey(text);
+    if (!id) return;
+    const r = this.store.get('texts', id) || { id, text, used: 0, weird: false };
+    this.store.put('texts', { ...r, used: (r.used || 0) + 1, last: this.now() });
+  }
+  /** "Weird": this text won't be sent again (on: false brings it back). */
+  setWeird(text, on = true, word = '') {
+    const id = textKey(text);
+    if (!id) return;
+    const r = this.store.get('texts', id) || { id, text, used: 0 };
+    this.store.put('texts', { ...r, text, weird: on, word: word || r.word || '', last: this.now() });
+  }
+  weirdTexts() {
+    return this.store
+      .all('texts')
+      .filter((t) => t.weird)
+      .sort((a, b) => (b.last || 0) - (a.last || 0));
   }
 
   // ---- words you already know (for the coverage meter) ------------------------------------

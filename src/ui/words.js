@@ -2,7 +2,8 @@
 //
 // Your words: lists ("playlists") and every word. A list opens with its words and ways to
 // practice it; a word opens to edit what it says (and your reminder for it), which lists it's in,
-// what it's been mixed up with, and how well it's known.
+// what it's been mixed up with, and how well it's known. Lists and words can be shared as a QR
+// code, and one from another phone scanned (share.js).
 
 import { esc, icon, onAct, debounce } from './dom.js';
 import { wordRow, emptyState, exampleBlock } from './parts.js';
@@ -13,6 +14,7 @@ import { expandFiles, importVocab, linkWords } from '../core/importer.js';
 import { isBackup, restoreBackup } from '../core/backup.js';
 import { MODE_LABEL, strength, recall } from '../core/srs.js';
 import { isPack } from '../core/messages.js';
+import { shareWords, scanSheet } from './share.js';
 import { fileStamp, relTime, plural } from '../core/util.js';
 import { log, errorText } from '../core/log.js';
 
@@ -45,7 +47,8 @@ function renderLists(app, el) {
     <div class="list">${lists
       .map((l) => `<button class="item" data-act="list" data-id="${esc(l.id)}"><span class="ic">${icon(l.id === FOUND ? 'search' : 'layers', 'sm')}</span><div class="grow"><div class="t ellipsis">${esc(l.name)}</div>${l.id === FOUND ? '<div class="s">Words you looked up and kept</div>' : ''}</div><span class="count">${count(l.id)}</span><span class="chev">${icon('chev', 'sm')}</span></button>`)
       .join('')}</div>
-    <div class="btns"><button class="btn" data-act="newList">${icon('plus', 'sm')} New list</button><button class="btn" data-act="import">${icon('upload', 'sm')} Import</button></div>`;
+    <div class="btns"><button class="btn" data-act="newList">${icon('plus', 'sm')} New list</button><button class="btn" data-act="import">${icon('upload', 'sm')} Import</button></div>
+    <button class="btn block" data-act="scan" style="margin-top:10px">${icon('qr', 'sm')} Scan someone’s words</button>`;
   onAct(el, {
     list: (b) => openList(app, b.dataset.id),
     newList: async () => {
@@ -56,6 +59,7 @@ function renderLists(app, el) {
       }
     },
     import: () => importFiles(app),
+    scan: () => scanSheet(app),
   });
 }
 
@@ -124,6 +128,7 @@ function listMenu(app, listId) {
   app.sheet(l.name, (el, close) => {
     el.innerHTML = `<div class="list">
       ${l.kind === 'user' ? `<button class="item" data-act="rename"><span class="ic">${icon('edit', 'sm')}</span><div class="grow t">Rename</div></button>` : ''}
+      <button class="item" data-act="share"><span class="ic">${icon('qr', 'sm')}</span><div class="grow"><div class="t">Share as a QR code</div><div class="s">For someone else’s La Langua</div></div></button>
       <button class="item" data-act="export"><span class="ic">${icon('download', 'sm')}</span><div class="grow"><div class="t">Export as CSV</div><div class="s">Same columns as your vocabulary files</div></div></button>
       ${l.kind === 'user' ? `<button class="item" data-act="del"><span class="ic" style="color:var(--bad)">${icon('trash', 'sm')}</span><div class="grow"><div class="t">Delete list</div><div class="s">Its words stay in your library</div></div></button>` : ''}</div>`;
     onAct(el, {
@@ -132,6 +137,10 @@ function listMenu(app, listId) {
         const name = await app.ask('Rename list', { value: l.name });
         if (name) lib.renameList(listId, name);
         app.refresh();
+      },
+      share: () => {
+        close();
+        shareWords(app, lib.listWords(listId), l.name);
       },
       export: () => {
         close();
@@ -182,7 +191,7 @@ export function openWord(app, wordId) {
           ${w.notes ? `<p class="small" style="white-space:pre-wrap">${esc(w.notes)}</p>` : ''}
           ${w.context ? `<p class="small muted">Found in: “${esc(w.context)}”</p>` : ''}
           ${w.hook ? `<div class="hookline">${icon('bulb', 'sm')} ${esc(w.hook)}</div>` : ''}
-          <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="edit">${icon('edit', 'sm')} Edit</button>${w.lemmaId != null || app.lang.isWord(w.text) ? `<button class="btn sm" data-act="dict">${icon('search', 'sm')} Dictionary</button>` : ''}${w.hook ? '' : `<button class="btn sm" data-act="hook">${icon('bulb', 'sm')} Reminder</button>`}</div>
+          <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="edit">${icon('edit', 'sm')} Edit</button>${w.lemmaId != null || app.lang.isWord(w.text) ? `<button class="btn sm" data-act="dict">${icon('search', 'sm')} Dictionary</button>` : ''}${w.hook ? '' : `<button class="btn sm" data-act="hook">${icon('bulb', 'sm')} Reminder</button>`}<button class="btn sm" data-act="share" aria-label="Share as a QR code">${icon('qr', 'sm')}</button></div>
         </div>
         ${mix.length ? `<div class="card"><h3>Mixed up with</h3><div class="chips">${mix.map((m) => `<button class="chip" data-act="open" data-id="${esc(m.id)}">${esc(m.text)} <small>${esc((m.meaning || '').split(';')[0].slice(0, 30))}</small></button>`).join('')}</div><div class="small muted" style="margin-top:6px">They come up one after the other, to tell them apart.</div></div>` : ''}
         ${held ? `<div class="notice info">${icon('swap')}<div class="grow small">Waiting until <b>${esc(held.text)}</b> is learned: they’re easy to mix up, so this one starts once that one has settled.</div></div>` : ''}
@@ -206,6 +215,7 @@ export function openWord(app, wordId) {
       edit: () => editWord(app, wordId, draw),
       hook: async () => (await import('./practice.js')).hookSheet(app, wordId, draw),
       open: (el) => openWord(app, el.dataset.id),
+      share: () => shareWords(app, [lib.word(wordId)], lib.word(wordId).text),
       dict: async () => (await import('./lookup.js')).openLookup(app, lib.word(wordId).lemma || lib.word(wordId).text, { source: 'library' }),
       toggle: (el) => {
         const w = lib.word(wordId);

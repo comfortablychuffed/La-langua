@@ -10,7 +10,8 @@
 import { esc, icon, onAct, debounce } from './dom.js';
 import { WordCard, pictureSheet, readPicture, interlinear } from './lookup.js';
 import { log, errorText } from '../core/log.js';
-import { literalGloss, tokenize } from '../core/gloss.js';
+import { literalGloss, tokenize, seemsEnglish } from '../core/gloss.js';
+import { fillTranslation } from './translate.js';
 
 /** Fills the page with the popup for a capture: {kind: text|image, text, imagePath}. */
 export function renderPopup(app, capture) {
@@ -94,8 +95,10 @@ export function showEditable(app, text, { context = '', source = 'select', image
   popup.body.innerHTML = `<div class="pedit">
       ${image ? `<img class="pcrop" src="${esc(image)}" alt="What you circled">` : ''}
       <input class="input" id="pq" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Type the word or phrase" aria-label="Text to look up">
-      ${context ? `<div class="pctx small muted">“${esc(context)}”</div>` : ''}
+      ${context ? `<div class="pctx small muted">“${esc(context)}”</div><div class="pctx small" id="ctxnat" hidden></div>` : ''}
     </div><div id="pcard"></div>`;
+  // the sentence it was in, as you'd say it (when Offline Translator is installed)
+  if (context && app.lang.words(context).length > 1 && !seemsEnglish(app.lang, context)) fillTranslation(app, popup.body.querySelector('#ctxnat'), context);
   const input = popup.body.querySelector('#pq');
   input.value = text;
   const host = popup.body.querySelector('#pcard');
@@ -173,7 +176,7 @@ export function showCard(app, text, { context = '', source = 'select' } = {}, po
 export function showSentence(app, text, popup = app.popup) {
   const plain = { tokens: tokenize(text).filter((t) => t.kind === 'word' || t.kind === 'num').map((t) => ({ ...t, gloss: '…' })) };
   popup.body.innerHTML = `<div class="card"><div class="small muted" style="margin-bottom:8px">Tap a word to look it up</div>
-    <div id="il">${interlinear(plain)}</div><div class="literal" id="lit"></div></div>
+    <div id="il">${interlinear(plain)}</div><div class="literal" id="lit"></div><div class="literal natural" id="nat" hidden></div></div>
     <div class="small muted" style="padding:0 4px">${esc(text)}</div>`;
   popup.foot.innerHTML = `<div class="btns"><button class="btn" data-act="x">Close</button><button class="btn outline" data-act="phrase">Look up all of it</button></div>`;
   const back = () => showSentence(app, text, popup);
@@ -195,6 +198,9 @@ export function showSentence(app, text, popup = app.popup) {
       il.innerHTML = interlinear(g);
       popup.body.querySelector('#lit').innerHTML = `<span class="muted">Literally:</span> ${esc(g.line)}`;
       wire();
+      const english = seemsEnglish(app.lang, text, g);
+      if (english) popup.body.querySelector('#lit').innerHTML = '';
+      fillTranslation(app, popup.body.querySelector('#nat'), text, english ? { from: 'en', to: app.lang.code, label: `In ${app.lang.name}` } : {});
     } catch (e) {
       log.warn('gloss', errorText(e));
     }

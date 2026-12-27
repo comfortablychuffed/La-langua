@@ -14,10 +14,11 @@ import { renderLookupTab, openLookup } from './ui/lookup.js';
 import { renderWordsTab, openWord, openList, importFiles } from './ui/words.js';
 import { renderSettings, notificationsPage, backgroundPage } from './ui/settings.js';
 import { runPractice } from './ui/practice.js';
+import { openQuestion } from './ui/question.js';
 import { drillSetup } from './ui/drill.js';
 import { listenScreen } from './ui/listen.js';
 import { renderPopup } from './ui/popup.js';
-import { buildQueue, applyJournal, applyTexts, scheduleFrom } from './core/quiz.js';
+import { buildQueue, applyJournal, applyTexts, scheduleFrom, textWords } from './core/quiz.js';
 import { log, setLogSink, errorText } from './core/log.js';
 import { debounce } from './ui/dom.js';
 
@@ -72,9 +73,10 @@ async function main() {
       .finally(() => (syncing = null));
     return syncing;
   };
+  app.wordTexts = (count, force) => wordTexts(app, count, force);
   const resync = debounce(() => app.syncQuiz(), 2500);
   store.on((ev) => {
-    if (ev.store === 'words' || ev.store === 'cards' || (ev.store === 'kv' && ev.id === 'settings')) resync();
+    if (['words', 'cards', 'texts'].includes(ev.store) || (ev.store === 'kv' && ev.id === 'settings')) resync();
   });
 
   const launch = await platform.launchInfo().catch(() => ({}));
@@ -116,12 +118,16 @@ async function main() {
   backfillFamilies(app);
 }
 
-/** Opens what a notification or the popup asked for: word:<id>, practice:<id>, lookup:<text>. */
+/**
+ * Opens what a notification or the popup asked for: quiz:<question> (reveal:<question> with its
+ * answer showing), word:<id>, practice:<id>, lookup:<text>.
+ */
 function route(app, r) {
   if (!r) return;
   const [kind, ...rest] = r.split(':');
   const arg = rest.join(':');
-  if (kind === 'word' && app.lib.word(arg)) openWord(app, arg);
+  if ((kind === 'quiz' || kind === 'reveal') && arg) openQuestion(app, arg, { revealed: kind === 'reveal' });
+  else if (kind === 'word' && app.lib.word(arg)) openWord(app, arg);
   else if (kind === 'practice' && app.lib.word(arg)) {
     const ids = app.lib.cards(arg).filter((c) => app.lib.enabledModes().includes(c.mode)).map((c) => c.id);
     runPractice(app, { cardIds: ids, title: 'Practice' });
@@ -137,9 +143,9 @@ async function syncQuiz(app) {
     await platform.quizAck(r.last);
     if (r.applied) log.info('quiz', `${r.applied} answers from notifications`);
   }
-  const texts = await platform.quizTexts();
-  if (texts.length) {
-    const r = applyTexts(lib, lang, texts);
+  const typed = await platform.quizTexts();
+  if (typed.length) {
+    const r = applyTexts(lib, lang, typed);
     await platform.quizTextsAck(r.last);
     if (r.applied) log.info('quiz', `${r.applied} replies and typed answers from notifications`);
   }
@@ -154,32 +160,36 @@ async function syncQuiz(app) {
     }
   }
   // the queue is kept even with notification practice off: the home-screen widget asks from it
-  const examples = await textExamples(app);
-  const items = buildQueue(lib, lang, { verbs, examples });
+  const texts = await wordTexts(app);
+  const items = buildQueue(lib, lang, { verbs, texts });
   const r = await platform.quizSync(items, scheduleFrom(s));
   return r;
 }
 
 /**
- * More example sentences for the text-style messages (the dictionary keeps up to three for a
- * word; a word keeps one): for words without a prompt pack, remembered while the app runs.
+ * Real sentences for the text-style messages: Map(wordId -> [{es, en, q}]) for the words whose
+ * turn comes first (due, then practiced), without the ones that have a prompt pack. Remembered
+ * while the app runs. force: also with both styles off (Settings, "Try one now").
  */
-async function textExamples(app) {
+async function wordTexts(app, count = 90, force = false) {
   const { lib, dict, lang } = app;
   const out = new Map();
   const st = lib.settings().quiz.styles || {};
-  if (!st.question && !st.comment) return out;
-  app.exampleCache = app.exampleCache || new Map();
+  if (!force && !st.question && !st.comment) return out;
+  app.textCache = app.textCache || new Map();
   try {
     await app.dictReady;
     const index = lib.promptIndex();
-    const words = lib.listWords(lib.settings().quiz.list || 'all').filter((w) => w.lemmaId != null && !lib.promptsFor(w, lang.fold, index).length).slice(0, 40);
-    for (const w of words) {
-      if (!app.exampleCache.has(w.lemmaId)) app.exampleCache.set(w.lemmaId, await dict.examples(w.lemmaId, 3));
-      out.set(w.id, app.exampleCache.get(w.lemmaId));
+    const all = lib.listWords(lib.settings().quiz.list || 'all').filter((w) => w.lemmaId != null && !lib.promptsFor(w, lang.fold, index).length);
+    const words = textWords(lib, all, { count });
+    const need = words.map((w) => w.lemmaId).filter((id) => !app.textCache.has(id));
+    if (need.length) {
+      const found = await dict.texts(need);
+      for (const id of need) app.textCache.set(id, found.get(id) || []);
     }
+    for (const w of words) if (app.textCache.get(w.lemmaId).length) out.set(w.id, app.textCache.get(w.lemmaId));
   } catch (e) {
-    log.warn('quiz', `examples: ${errorText(e)}`);
+    log.warn('quiz', `texts: ${errorText(e)}`);
   }
   return out;
 }

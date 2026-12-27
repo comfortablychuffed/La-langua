@@ -3,7 +3,7 @@
 // Looking words up: the Look up tab (search in Spanish or English, recent look-ups, text in
 // pictures) and the word card: meaning, the base word and the form's tense and person, examples,
 // conjugation, family, how common it is, how often you've looked it up; a phrase also word for
-// word. Then Add, Add to a list, or Skip. Looking up a word you already have, from outside the
+// word, and with Offline Translator installed, how you'd really say it. Then Add, Add to a list, or Skip. Looking up a word you already have, from outside the
 // app, counts as a miss for it (with Undo). The same card runs in the popup over other apps.
 
 import { esc, icon, onAct, debounce } from './dom.js';
@@ -13,7 +13,8 @@ import { FOUND } from '../core/library.js';
 import { buildSession } from '../core/practice.js';
 import { log, errorText } from '../core/log.js';
 import { relTime } from '../core/util.js';
-import { literalGloss } from '../core/gloss.js';
+import { literalGloss, seemsEnglish } from '../core/gloss.js';
+import { fillTranslation } from './translate.js';
 
 // ---- the tab -------------------------------------------------------------------------------------
 
@@ -190,6 +191,9 @@ export class WordCard {
     if (seq !== this.seq) return;
     this.res = res;
     this.sel = 0;
+    this.literal = '';
+    this.natural = '';
+    this.fromEnglish = false;
     await this.loadEntry();
     if (seq !== this.seq) return;
     this.render();
@@ -241,10 +245,30 @@ export class WordCard {
       const g = await literalGloss(app.dict, app.lang, this.res.text, { cache: app.glossCache, own });
       this.literal = g.line;
       if (!this.host.contains(el)) return;
-      el.innerHTML = `<h3>Word by word</h3>${interlinear(g)}<div class="literal"><span class="muted">Literally:</span> ${esc(g.line)}</div>`;
+      // most of its words aren't Spanish ones: it's an English phrase, so the other way around
+      const english = seemsEnglish(app.lang, this.res.text, g);
+      if (english) el.innerHTML = '<div class="natural" id="nat" hidden></div>';
+      else el.innerHTML = `<h3>Word by word</h3>${interlinear(g)}<div class="literal"><span class="muted">Literally:</span> ${esc(g.line)}</div><div class="literal natural" id="nat" hidden></div>`;
+      el.hidden = english;
+      await this.fillNatural(english ? { from: 'en', to: app.lang.code, label: `In ${app.lang.name}` } : {});
+      if (english && this.natural) el.hidden = false;
     } catch (e) {
       log.warn('gloss', errorText(e));
       el.remove();
+    }
+  }
+
+  /** How you'd really say it, from Offline Translator (when it's there). */
+  async fillNatural(opts = {}) {
+    const el = this.host.querySelector('#nat');
+    if (!el || !this.res) return;
+    const res = this.res;
+    const t = await fillTranslation(this.app, el, res.text, opts);
+    if (this.res !== res) return;
+    this.natural = t;
+    this.fromEnglish = !!opts.from;
+    if (opts.from && t && this.host.contains(el)) {
+      el.innerHTML += ` <button class="btn sm" data-act="word" data-word="${esc(t)}">Look it up</button>`;
     }
   }
 
@@ -255,6 +279,7 @@ export class WordCard {
     try {
       const rows = await this.app.dict.reverse(this.res.text, { limit: 5 });
       if (rows?.length && this.host.contains(el)) el.innerHTML = englishList(this.app, this.res.text, rows, true);
+      return rows?.length || 0;
     } catch (e) {
       log.warn('dict', errorText(e));
     }
@@ -270,13 +295,15 @@ export class WordCard {
     if (!r) {
       this.host.innerHTML = `${back}<div class="card"><div class="word-head"><div class="w grow">${esc(res.text)}</div><button class="iconbtn accent" data-act="say" data-text="${esc(res.text)}">${icon('speaker')}</button></div>
         <p class="muted">${res.phrase ? 'Not in the dictionary as a phrase.' : 'Not in the dictionary.'} You can still keep it with your own meaning.</p>
-        ${res.phrase ? this.wordChips(res.words) : ''}</div>
+        ${res.phrase ? this.wordChips(res.words) : '<div class="literal natural" id="nat" hidden></div>'}</div>
         ${res.phrase && res.words?.length > 1 ? '<div class="card" id="lit"><h3>Word by word</h3><div class="muted small">Reading it word for word…</div></div>' : ''}
         <div id="eng"></div>`;
       this.actions(`<div class="btns"><button class="btn" data-act="skip">Skip</button><button class="btn primary" data-act="keep">${icon('plus')} Keep it</button></div>`);
       this.wire();
-      this.fillLiteral();
-      this.fillEnglish();
+      if (res.phrase) {
+        this.fillLiteral();
+        this.fillEnglish();
+      } else this.fillEnglish().then((n) => n || this.fillNatural());
       return;
     }
     let e = this.entries.get(r.lemma.id) || { ...r.lemma, examples: [], family: null };
@@ -434,11 +461,15 @@ export class WordCard {
   /** Keeps text the dictionary doesn't have (a phrase, slang) with a typed meaning. */
   keepOwn() {
     const app = this.app;
-    const text = this.res.text;
+    // an English phrase with its translation: the Spanish one is what's kept
+    const turned = this.fromEnglish && this.natural;
+    const text = turned ? this.natural : this.res.text;
+    const meaning = turned ? this.res.text : this.natural || '';
+    const literal = turned ? '' : this.literal || '';
     app.sheet('Keep it', (el, close) => {
       el.innerHTML = `<label class="field"><span>Spanish</span><input class="input" id="t" value="${esc(text)}"></label>
-        <label class="field"><span>Meaning</span><input class="input" id="m" placeholder="What it means"></label>
-        ${/\s/.test(text) ? `<label class="field"><span>Literally</span><input class="input" id="l" value="${esc(this.literal || '')}" placeholder="Word for word"></label>` : ''}
+        <label class="field"><span>Meaning</span><input class="input" id="m" value="${esc(meaning)}" placeholder="What it means"></label>
+        ${/\s/.test(text) ? `<label class="field"><span>Literally</span><input class="input" id="l" value="${esc(literal)}" placeholder="Word for word"></label>` : ''}
         <label class="field"><span>Notes</span><input class="input" id="n" value="${esc(this.opts.context || '')}"></label>
         <div class="btns"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="ok">Add to Found words</button></div>`;
       setTimeout(() => el.querySelector('#m').focus(), 60);

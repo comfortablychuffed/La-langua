@@ -24,6 +24,25 @@ export function tokenize(text) {
   return out;
 }
 
+// little English words (the ones that are Spanish words too don't tell anything)
+const ENGLISH = new Set('the of and to is in you that it for on are with this be have has not your my was were at we i he she they what do does did will would can could if or from by an but all so up out about get go when how why who where there his her our their been just like now know want need'.split(' '));
+
+/**
+ * Is this English rather than the language being learned? By its little words, and when it's been
+ * read word by word (gloss: from literalGloss), by how many of its words the dictionary knows.
+ */
+export function seemsEnglish(lang, text, gloss = null) {
+  if (/[^\x00-\x7f‘’“”–—…]/.test(text)) return false;
+  const words = tokenize(text).filter((t) => t.kind === 'word').map((t) => t.text.toLowerCase().replace(/’/g, "'"));
+  if (!words.length) return false;
+  const F = lang.FUNCTION_GLOSS || {};
+  const en = words.filter((w) => (ENGLISH.has(w) && !F[w]) || /^(i|you|he|she|it|we|they|that|there|what|let)'(ll|re|ve|d|m|s)$|n't$/.test(w)).length;
+  const es = words.filter((w) => F[w] && !ENGLISH.has(w)).length;
+  if (en !== es) return en > es;
+  const read = gloss ? gloss.tokens.filter((t) => t.kind === 'word') : [];
+  return read.length > 0 && read.filter((t) => t.gloss === '?').length >= read.length * 0.4;
+}
+
 /** The meaning to read a word by: its first everyday sense, first phrase, without grammar notes. */
 export function readingOf(lemma, { reflexive = false } = {}) {
   const senses = lemma?.senses || [];

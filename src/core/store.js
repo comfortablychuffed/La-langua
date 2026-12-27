@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Everything the app keeps: words, practice cards, lists, look-up history, settings, replies to
-// text-style messages, prompt packs, and words marked known.
+// text-style messages, prompt packs, texts answered or marked weird, and words marked known.
 // It all fits in memory (a few thousand words), so the store loads everything at start and
 // writes each change through to IndexedDB in the background. The look-up popup runs as a
 // second screen with its own copy; reload() re-reads after it closes.
 
 const DB_NAME = 'la-langua';
-const DB_VERSION = 2; // 2: replies, prompts, known
-export const STORES = ['words', 'cards', 'lists', 'lookups', 'kv', 'replies', 'prompts', 'known'];
+const DB_VERSION = 3; // 2: replies, prompts, known; 3: texts
+export const STORES = ['words', 'cards', 'lists', 'lookups', 'kv', 'replies', 'prompts', 'known', 'texts'];
 
 /** In-memory backend (tests, or a browser without IndexedDB). */
 export class MemoryBackend {

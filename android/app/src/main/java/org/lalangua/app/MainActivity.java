@@ -10,7 +10,7 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 import com.getcapacitor.WebViewListener;
 
-/** The app. A notification tap can ask it to open something (route: practice:<word>, word:<id>). */
+/** The app. A notification tap can ask it to open something (route: quiz:<question>, practice:<word>, word:<id>). */
 public class MainActivity extends BridgeActivity {
     private String route = "";
     private Intent first;
@@ -20,7 +20,10 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         first = getIntent();
-        route = routeOf(first);
+        // opened again from the recent apps, or after Android ended the app: the tap it was first
+        // started with is long done (its question would come up again, already answered)
+        boolean again = savedInstanceState != null || (first != null && (first.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0);
+        route = again ? "" : routeOf(first);
         registerPlugin(LanguaPlugin.class);
         super.onCreate(savedInstanceState);
         Hardening.webView(bridge);

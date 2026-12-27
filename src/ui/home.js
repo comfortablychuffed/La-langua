@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Home: what's due, one button to practice, the other ways to practice, notification practice
-// at a glance (and a warning when Android shows it silently), how many of the most used words
-// you know, words that need a reminder, words you keep looking up, and a warning when Android
+// at a glance (and a warning when Android shows it silently), what an update changed in the study
+// settings, how many of the most used words you know, words that need a reminder, words you keep looking up, and a warning when Android
 // stopped the app.
 
 import { esc, icon, onAct } from './dom.js';
@@ -50,6 +50,7 @@ export function renderHome(app, view) {
   const hooks = lib.wordsNeedingHooks();
   view.innerHTML = `<header class="big"><h1>La <span>Langua</span></h1><span class="pill accent">${esc(app.lang.nativeName)}</span></header>
     ${killNotice(app)}
+    ${studyNotice(app)}
     ${hero}
     <div class="tiles">
       <button class="tile" data-act="lookup"><span class="ic">${icon('search')}</span><span class="t">Look up</span><span class="s">Type, paste or a picture</span></button>
@@ -85,6 +86,21 @@ export function renderHome(app, view) {
     import: () => app.screens.importFiles(app),
     look: async (el) => (await import('./lookup.js')).openLookup(app, el.dataset.text),
     word: (el) => app.screens.word(app, el.dataset.id),
+    studyOk: () => {
+      lib.store.delete('kv', 'studyNotice');
+      app.refresh();
+    },
+    studySee: () => {
+      lib.store.delete('kv', 'studyNotice');
+      app.tab('settings');
+    },
+    studyBack: () => {
+      const n = lib.store.kv('studyNotice');
+      if (n?.before) lib.setSettings(n.before);
+      lib.store.delete('kv', 'studyNotice');
+      app.refresh();
+      app.toast('Your old settings are back');
+    },
     killFix: () => app.screens.background(app),
     killOk: () => {
       app.killNotice = null;
@@ -130,6 +146,26 @@ function everyText(min) {
   if (min < 60) return `${min} min`;
   const h = min / 60;
   return h === 1 ? 'hour' : `${h} hours`;
+}
+
+/** After updating to 0.4.0: the study settings start from new defaults; what that changed. */
+function studyNotice(app) {
+  const n = app.lib.store.kv('studyNotice');
+  if (!n?.before) return '';
+  const s = app.lib.settings();
+  const b = n.before;
+  const lines = [];
+  if (b.newPerDay !== s.newPerDay) lines.push(`New cards a day: ${b.newPerDay} → ${s.newPerDay}`);
+  if (b.dayOne !== s.dayOne) lines.push(`Right answers on day one: ${b.dayOne} → ${s.dayOne}`);
+  if (!b.nextMorning && s.nextMorning) lines.push('Next-morning check: on');
+  if (!b.modes?.ear && s.modes.ear) lines.push('By ear cards: on');
+  if (!b.modes?.meaning || !b.modes?.say) lines.push('Meaning and Say it cards: on');
+  if (b.retention !== s.retention) lines.push(`Remember: ${Math.round(b.retention * 100)}% → ${Math.round(s.retention * 100)}%`);
+  if (!b.typeSay) lines.push('Typed “Say it” answers: on');
+  if (!b.spaceAlike) lines.push('Look-alikes spaced out: on');
+  if (!lines.length) return '';
+  return `<div class="notice info">${icon('sparkle')}<div class="grow"><b>New study settings</b><div class="small">${lines.map(esc).join('<br>')}</div>
+    <div class="btns"><button class="btn sm primary" data-act="studyOk">OK</button><button class="btn sm" data-act="studySee">See them</button><button class="btn sm" data-act="studyBack">Undo</button></div></div></div>`;
 }
 
 /** The warning when Android or the phone's battery manager stopped the app. */

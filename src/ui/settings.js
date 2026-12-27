@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Settings: practice (how well to remember, typing, dictation, look-alikes), notification
-// practice (styles, try one now, Android's silent setting), your replies and prompt packs, the
-// home-screen widget, the voice, Circle to look up (the bubble and the volume button), staying
-// on in the background (battery settings, and why Android last stopped the app), your data
+// Settings: practice (new cards a day, the first day, how well to remember, typing, dictation,
+// look-alikes; they start at what studies recommend), notification practice (styles, try one
+// now, Android's silent setting), your replies and prompt packs, the home-screen widget, the
+// voice, natural translations, Circle to look up (the bubble and the volume button), staying on in the background (battery settings, and why Android last stopped the app), your data
 // (import, export, backup), the log, and about (version, dictionary, credits, privacy).
 
 import { esc, icon, onAct, switchRow } from './dom.js';
-import { SMART } from '../core/library.js';
+import { SMART, STUDY_DEFAULTS } from '../core/library.js';
 import { MODE_LABEL, RETENTIONS } from '../core/srs.js';
 import { scheduleFrom, nextTime, sampleItem } from '../core/quiz.js';
 import { makeBackup } from '../core/backup.js';
@@ -15,6 +15,7 @@ import { clock, fileStamp, plural } from '../core/util.js';
 import { log, errorText } from '../core/log.js';
 import { importFiles, exportCsv } from './words.js';
 import { linkWords } from '../core/importer.js';
+import { translatorPage } from './translate.js';
 import { repliesPage, packsPage } from './messages.js';
 
 export function renderSettings(app, view) {
@@ -27,12 +28,15 @@ export function renderSettings(app, view) {
       <button class="item" data-act="packs"><span class="ic">${icon('file', 'sm')}</span><div class="grow"><div class="t">Prompt packs</div><div class="s">Messages written for your words</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="widget"><span class="ic">${icon('widget', 'sm')}</span><div class="grow"><div class="t">Home-screen widget</div><div class="s">A card to flip without opening the app</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="capture"><span class="ic">${icon('lasso', 'sm')}</span><div class="grow"><div class="t">Circle to look up</div><div class="s">Circle a word in any app: a bubble or a volume button</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
+      <button class="item" data-act="translator"><span class="ic">${icon('translate', 'sm')}</span><div class="grow"><div class="t">Natural translations</div><div class="s">Of sentences, with the Offline Translator app</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="voice"><span class="ic">${icon('speaker', 'sm')}</span><div class="grow"><div class="t">Voice</div><div class="s">Speed ${s.voice.rate.toFixed(2)}×</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
       <button class="item" data-act="background"><span class="ic">${icon('battery', 'sm')}</span><div class="grow"><div class="t">Staying on</div><div class="s">Battery settings, and when Android stopped the app</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
     </div>
     <div class="section-title">Practice</div>
     <div class="list">
-      <div class="set"><div class="grow"><div class="t">New words a day</div><div class="s">In Practice sessions and notifications</div></div><select class="inline" data-key="newPerDay">${[0, 5, 10, 15, 20, 30, 50].map((n) => `<option ${s.newPerDay === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="set"><div class="grow"><div class="t">New cards a day</div><div class="s">A word has a card for each way of practicing it below, so ${plural(s.newPerDay, 'card')} is about ${esc(newWordsText(lib))}. Each new card means about ten reviews later on.</div></div>${pick('newPerDay', s.newPerDay, [0, 3, 5, 8, 10, 15, 20, 30, 50])}</div>
+      <div class="set"><div class="grow"><div class="t">Right answers on day one</div><div class="s">A new card comes back the same day until it’s been right this often</div></div>${pick('dayOne', s.dayOne, [1, 2, 3, 4, 5])}</div>
+      ${switchRow({ id: 'nextMorning', title: 'Next-morning check', sub: 'A new card comes back the next morning, then gets spaced out', on: s.nextMorning })}
       <div class="set"><div class="grow"><div class="t">Cards per session</div></div><select class="inline" data-key="sessionSize">${[10, 20, 30, 50, 100].map((n) => `<option ${s.sessionSize === n ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
       <div class="set"><div class="grow"><div class="t">Remember</div><div class="s">A word comes back when the chance you'd remember it falls to this. Higher: more reviews.</div></div><select class="inline" data-key="retention">${RETENTIONS.map((r) => `<option value="${r}" ${s.retention === r ? 'selected' : ''}>${Math.round(r * 100)}%</option>`).join('')}</select></div>
       ${['meaning', 'say', 'ear', 'write'].map((m) => switchRow({ id: `modes.${m}`, title: MODE_LABEL[m], sub: { meaning: 'See the Spanish, know the meaning', say: 'See the meaning, say the Spanish', ear: 'Hear it, know the meaning', write: 'Hear it, type it' }[m], on: s.modes[m] })).join('')}
@@ -41,6 +45,7 @@ export function renderSettings(app, view) {
       ${switchRow({ id: 'dictation.sentences', title: 'Dictation: the whole example', sub: 'Hear the word’s example sentence, not just the word', on: s.dictation.sentences })}
       ${switchRow({ id: 'spaceAlike', title: 'Space out look-alikes', sub: 'A new word waits while one it’s easy to mix up with is still being learned', on: s.spaceAlike })}
       ${switchRow({ id: 'voice.autoPlay', title: 'Read cards aloud', sub: 'Say the Spanish when a card shows', on: s.voice.autoPlay })}
+      <button class="item" data-act="recommended" ${lib.isStudyDefaults() ? 'disabled' : ''}><span class="ic">${icon('sparkle', 'sm')}</span><div class="grow"><div class="t">Recommended settings</div><div class="s">${lib.isStudyDefaults() ? 'In use: what studies of learning words point to' : 'You’ve changed some. Tap to put them back.'}</div></div></button>
     </div>
     <div class="section-title">Conjugation</div>
     <div class="list">
@@ -64,14 +69,37 @@ export function renderSettings(app, view) {
     if (!k) return;
     const v = e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value);
     lib.setSettings(nest(k, v));
-    if (k.startsWith('modes.') || ['newPerDay', 'needArticle', 'spaceAlike'].includes(k)) app.syncQuiz?.();
+    if (k.startsWith('modes.') || ['newPerDay', 'dayOne', 'nextMorning', 'needArticle', 'spaceAlike'].includes(k)) app.syncQuiz?.();
+    // the lines that depend on it, without losing the place on the page
+    if (k.startsWith('modes.') || k in STUDY_DEFAULTS) redraw();
   });
+  const redraw = () => {
+    const at = view.scrollTop;
+    app.tab('settings');
+    const now = document.querySelector('#tabview');
+    if (now) now.scrollTop = at;
+  };
   onAct(view, {
     notif: () => notificationsPage(app),
     replies: () => repliesPage(app),
     packs: () => packsPage(app),
     widget: () => widgetPage(app),
     capture: () => capturePage(app),
+    translator: () => translatorPage(app),
+    recommended: () => {
+      const before = lib.settings();
+      lib.useStudyDefaults();
+      app.syncQuiz?.();
+      redraw();
+      app.toast('Recommended settings are back', 5000, {
+        action: 'Undo',
+        onAction: () => {
+          lib.setSettings(Object.fromEntries(Object.keys(STUDY_DEFAULTS).map((k) => [k, before[k]])));
+          app.syncQuiz?.();
+          if (app.tabName === 'settings' && !app.pages.length) redraw();
+        },
+      });
+    },
     voice: () => voicePage(app),
     background: () => backgroundPage(app),
     import: () => importFiles(app),
@@ -86,6 +114,22 @@ export function renderSettings(app, view) {
     log: () => logPage(app),
     about: () => aboutPage(app),
   });
+}
+
+/** A number to pick; one that isn't in the list (from an older version) stays there. */
+function pick(key, value, list) {
+  const all = list.includes(value) ? list : [...list, value].sort((a, b) => a - b);
+  return `<select class="inline" data-key="${key}">${all.map((n) => `<option ${value === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+}
+
+/** "2 new words": what the day's new cards come to, with the ways of practicing that are on. */
+function newWordsText(lib) {
+  const s = lib.settings();
+  const n = s.newPerDay / lib.enabledModes().length;
+  if (!n) return 'no new words';
+  if (n < 1) return 'one new word every few days';
+  const r = Math.round(n * 2) / 2;
+  return r === 1 ? 'one new word a day' : `${Number.isInteger(r) ? r : `${Math.floor(r)} or ${Math.ceil(r)}`} new words a day`;
 }
 
 function nest(path, value) {
@@ -131,7 +175,7 @@ export function notificationsPage(app) {
           <h3>Questions</h3><div class="chips">${[['meaning', 'What does it mean?'], ['say', 'How do you say…?'], ['ear', 'By ear'], ['conj', 'Conjugation']].map(([k, t]) => `<button class="chip${q.types[k] ? ' on' : ''}" data-act="type" data-k="${k}">${t}</button>`).join('')}</div>
           <div class="small muted" style="margin-top:6px">Conjugation questions use the tenses and persons picked in Conjugate.</div>
           <h3>How they come</h3><div class="chips">${STYLES.map(([k, t]) => `<button class="chip${st[k] ? ' on' : ''}" data-act="style" data-k="${k}">${t}</button>`).join('')}</div>
-          <div class="small muted" style="margin-top:6px">Card flip: Reveal, then Got it or Missed. Type the Spanish: “How do you say…?” questions get an answer box, checked right away. Question and answer, Comment and response: a text that uses one of your words; reply in Spanish. Replies aren’t graded; they’re kept in <b>Your replies</b>.</div>
+          <div class="small muted" style="margin-top:6px">Card flip: Reveal, then Got it or Missed. Type the Spanish: “How do you say…?” questions get an answer box, checked right away. Question and answer, Comment and response: a text that uses one of your words; reply in Spanish. Replies aren’t graded; they’re kept in <b>Your replies</b>. A text that reads oddly: <b>Weird</b>, and it won’t come again. Tapping a notification opens its question here, and it stays until you answer.</div>
           <h3>Try one now</h3><div class="chips">${TRY.map(([k, t]) => `<button class="chip" data-act="try" data-k="${k}">${icon('bell', 'sm')} ${t}</button>`).join('')}</div>
         </div>
         <div class="list">
@@ -199,8 +243,7 @@ export function notificationsPage(app) {
       try: async (el) => {
         const r = await app.platform.requestNotifications().catch(() => ({ granted: false }));
         if (!r.granted) return app.toast('Allow notifications for La Langua first');
-        app.exampleCache = app.exampleCache || new Map();
-        const item = sampleItem(lib, app.lang, el.dataset.k);
+        const item = sampleItem(lib, app.lang, el.dataset.k, { texts: await app.wordTexts(90, true) });
         if (!item) return app.toast('Add some words first');
         const res = await app.platform.quizTry(item).catch((e) => ({ error: e.message }));
         if (res?.error) app.toast(res.error);
@@ -497,6 +540,7 @@ function aboutPage(app) {
         <p class="small muted">${esc(info.credits || '')}</p>
         <p class="small muted">Wiktionary content is shared under CC BY-SA; Tatoeba sentences under CC BY 2.0 FR. The dictionary file is changed from those sources (shortened, combined).</p></div>
       <div class="card"><h3>Text in pictures and on the screen</h3><p class="small muted" style="margin:0">Read on the phone by Google ML Kit, packed into the app.</p></div>
-      <div class="card"><h3>Privacy</h3><p class="small" style="margin:0">La Langua has no internet permission: it can't send anything anywhere. No account, no ads, no tracking. Your words, practice history and the log stay on this phone (and in backup files you make). It's left out of Android's cloud backup.</p></div>`;
+      <div class="card"><h3>QR codes</h3><p class="small muted" style="margin:0">Drawn by uqr and read by ZXing (zxing-wasm), both packed into the app. A code holds only words; photos of codes are deleted once they're read.</p></div>
+      <div class="card"><h3>Privacy</h3><p class="small" style="margin:0">La Langua has no internet permission: it can't send anything anywhere. No account, no ads, no tracking. Your words, practice history and the log stay on this phone (and in backup files you make). It's left out of Android's cloud backup. If you install Offline Translator, sentences you look up are handed to that app, on this phone (Settings, Natural translations).</p></div>`;
   });
 }

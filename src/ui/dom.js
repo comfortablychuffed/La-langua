@@ -48,6 +48,8 @@ const PATHS = {
   keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   chart: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
   widget: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/>',
+  translate: '<path d="M4 5h9M8.5 3v2M11 5c-.8 4-3.4 7-7 8.5M6 8.5c1 2.2 3 4 5.5 5"/><path d="M12.5 21l4.3-10 4.2 10M14 17.5h5.6"/>',
   swap: '<path d="M7 7h13l-4-4M17 17H4l4 4"/>',
 };
 

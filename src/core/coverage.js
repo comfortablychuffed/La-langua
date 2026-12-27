@@ -2,8 +2,8 @@
 //
 // Coverage: how many of the most used words you know, from the dictionary's frequency ranks
 // (film and TV subtitles, so everyday speech). A word counts as known when you've practiced it
-// and got it right, or marked it known (the little words you know already: de, que, la).
-// In your words but not got right yet: learning.
+// and got it right (it's through its first day), or marked it known (the little words you know
+// already: de, que, la). In your words but not that far yet: learning.
 
 export const TIERS = [1000, 3000, 5000];
 

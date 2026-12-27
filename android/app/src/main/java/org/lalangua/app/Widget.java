@@ -103,14 +103,17 @@ public class Widget extends AppWidgetProvider {
                 if (it != null && key.equals(it.optString("key")) && !answered.contains(key)) return it;
             }
         }
-        int pos = Math.max(0, p.getInt(P_POS, 0));
-        for (int i = 0; i < q.length(); i++) {
-            int at = (pos + i) % q.length();
+        // the next one it can ask whose time has come (QuizQueue.next)
+        long[] froms = new long[q.length()];
+        for (int i = 0; i < froms.length; i++) {
+            JSONObject it = q.optJSONObject(i);
+            froms[i] = usable(it) && !answered.contains(it.optString("key")) ? it.optLong("from", 0) : Long.MAX_VALUE;
+        }
+        int at = QuizQueue.next(froms, Math.max(0, p.getInt(P_POS, 0)), System.currentTimeMillis());
+        if (at >= 0) {
             JSONObject it = q.optJSONObject(at);
-            if (usable(it) && !answered.contains(it.optString("key"))) {
-                p.edit().putString(P_KEY, it.optString("key")).putInt(P_POS, at).putBoolean(P_SHOWN, false).apply();
-                return it;
-            }
+            p.edit().putString(P_KEY, it.optString("key")).putInt(P_POS, at).putBoolean(P_SHOWN, false).apply();
+            return it;
         }
         return null;
     }
@@ -124,7 +127,7 @@ public class Widget extends AppWidgetProvider {
         JSONObject item = current(ctx);
         if (item == null) return;
         Quiz.journal(ctx).add(System.currentTimeMillis(), ok, item.optString("kind"), item.optString("card"), item.optString("key"));
-        if (!ok) Quiz.requeue(ctx, item);
+        Quiz.askAgain(ctx, item, ok);
         LanguaApp.log(ctx, "Answered on the widget: " + item.optString("key") + (ok ? " got it" : " missed"));
         advance(ctx);
         refresh(ctx);

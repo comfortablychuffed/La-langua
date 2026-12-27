@@ -156,10 +156,12 @@
          notifications keep coming. Asked only when the person taps Allow. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Android 11 and later: to find the phone's voice (text-to-speech) app. -->
+    <!-- Android 11 and later: to find the phone's voice (text-to-speech) app, and Offline
+         Translator, a separate app that translates sentences on the phone (Translator.java). -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <package android:name="dev.davidv.translator" />
     </queries>
 </manifest>

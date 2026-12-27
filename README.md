@@ -51,6 +51,11 @@ fingerprint (Android's package installer, or `apksigner verify --print-certs`):
   the app) and each word is outlined to tap.
 - **In the app**: the **Look up** tab. Type (suggestions as you type) or paste. Type an
   **English** word ("ceiling", "to cook") to find the Spanish words for it, best first.
+- **How you'd really say it**: with the separate, open-source
+  [Offline Translator](https://github.com/DavidVentura/offline-translator) app installed (and its
+  Spanish downloaded), a sentence or phrase also shows its natural translation under the
+  word-by-word one, and an English phrase shows in Spanish. **Settings**, **Natural
+  translations** has the steps and what that app sees.
 - **A word you already have**, looked up again from outside the app, counts as a miss for it
   (once a day, with Undo): it comes back sooner.
 
@@ -76,11 +81,34 @@ For apps where you can't select text. Android 11 or later.
 ✕, Back, or a minute without drawing closes the frozen screen. Apps that block screenshots
 (most streaming video, banking) come out black: use a photo of the screen instead.
 
+## Sharing words
+
+A list or a single word can go to someone else's La Langua as a QR code, phone to phone:
+
+1. Open the list, **⋮**, **Share as a QR code** (for one word: the code button on its page).
+2. On the other phone: **Words**, **Scan someone's words**, **Take a photo of it**.
+3. It shows the words with what its own dictionary says about each; pick which to add, and the
+   list to put them in.
+
+About 50 words fit in one code; a longer list shows several, to scan in any order. **Send as a
+file instead** shares a CSV for someone who isn't there. The code holds the words, the list's
+name, and your meanings for phrases a dictionary doesn't have. Your progress, notes and reminders
+aren't in it.
+
 ## Privacy and security
 
 - **No internet.** The app doesn't have Android's INTERNET permission (the build fails if it
   ever does), so nothing in it can be sent anywhere: not your words, not what you circle, not the
   log. No account, no ads, no analytics. The dictionary and the text reader are in the app.
+- **Offline Translator**, if you install it, is another app: sentences and phrases you look up, a
+  word the dictionary doesn't have, and the sentence a circled word was in are handed to it
+  inside the phone. That app does have internet permission, to download its languages; its
+  makers say it translates on the phone and sends nothing. La Langua checks the app is signed by
+  its makers before handing it anything, and Settings can switch it off. Your word list,
+  practice and replies are never handed over.
+- **QR codes**: the photo of a code is taken with the phone's own camera app, so La Langua has no
+  camera permission; it's read on the phone and deleted. Codes from others are checked, and
+  nothing is added until you've seen it.
 - **Circle to look up** is an accessibility service, and Android warns that such a service could
   see your screen. This one asks Android for no screen content and no events: it can't read what
   apps show or follow what you do. It takes a picture of the screen only when you tap the bubble
@@ -109,8 +137,11 @@ and key forms.
 
 ## Practicing
 
-- **Practice** (Home): due words, then new ones, a few a day. Got it or Missed decides when
-  each comes back (spaced repetition, timed by FSRS for the retention you pick). Four kinds of
+- **Practice** (Home): due words, then new ones, a few a day. A new card comes back the same day
+  until it's been right three times, and once more the next morning; from then on Got it or
+  Missed decides when it returns (spaced repetition, timed by FSRS for the retention you pick).
+  These settings start at what studies of learning words recommend, and **Settings**,
+  **Practice** changes each of them. Four kinds of
   card for each word: what it means, how to say it (English → Spanish, typed if you like: a
   missing accent still counts, nouns need el or la), by ear (hear it, know it) and dictation
   (hear it, type it). Typing another of your words marks the two as a mix-up, practiced side
@@ -128,9 +159,10 @@ and key forms.
   **✗ Missed** counts like a practice card. "How do you say…?" questions can be answered by
   typing right in the notification. **Text-style** messages use one of your words like a text
   from someone ("¿Ya pagaste la cuenta?"): reply in Spanish in the notification; replies are
-  kept in Settings → Your replies to export as a CSV. **Prompt packs** (a CSV of word, style,
-  message, for example written by Claude from a list you export) make them sound like a real
-  conversation. Tapping the notification opens the word's page in the app.
+  kept in Settings → Your replies to export as a CSV. They're real sentences from Tatoeba,
+  picked because they work as a text; **Weird** retires one that doesn't and sends another.
+  **Prompt packs** (a CSV of word, style, message) add your own. Tapping a notification opens
+  its question in the app, and it stays in the notifications until it's answered.
 - **Home-screen widget**: a card to flip and mark without opening the app (Settings → Home-screen
   widget says how to add it).
 
@@ -150,7 +182,7 @@ npm test                      # the screens, the conjugation engine, look-ups
 npm run test:java             # the Android side's plain-Java parts
 git clone https://github.com/doozan/spanish_data.git ../spanish_data
 git -C ../spanish_data checkout d23e4048b98f58fa75da92aa44295af418c31cd6   # scripts/dict/data.json
-npm run dict -- ../spanish_data   # builds dist-dict/es.db (about 35 s)
+npm run dict -- ../spanish_data   # builds dist-dict/es.db (about 45 s)
 npm run dict:check                # real look-ups against it
 npm run build                     # the screens in a browser: serve dist/ (dictionary included)
 npm run android:sync              # the Android project's files, dictionary included
@@ -160,14 +192,15 @@ cd android && ./gradlew assembleDebug
 GitHub Actions builds the signed APK on every push to `main` and makes a Release for each
 `v*` tag (`.github/workflows/android.yml`); it needs the repository secret
 `LL_KEYSTORE_PASSWORD`. It checks the APK's permissions (no INTERNET) and runs it on an Android
-emulator, trying the popup and Circle to look up (`scripts/ci/smoke.sh`).
+emulator, trying the popup, Circle to look up, practice notifications, scanning a QR code and the
+link to Offline Translator (`scripts/ci/smoke.sh`).
 
 ### How it's laid out
 
 - `src/core/`: the dictionary look-ups (and English to Spanish), words and lists, spaced
   repetition (FSRS), typed answers and dictation, the word-for-word reading, look-alikes,
-  coverage, notification questions and text-style messages, drills, import and backup.
-  Language-neutral.
+  coverage, notification questions and text-style messages, sharing words as QR codes, drills,
+  import and backup. Language-neutral.
 - `src/lang/es/`: everything Spanish: the conjugation engine (Wiktionary's `{{es-conj}}`
   rules, 8,710 of 8,828 verbs exactly as Wiktionary has them), finding the base word of a form
   (pronouns attached too: dámelo, quédate), reflexive verbs, plurals and feminines.
@@ -176,8 +209,11 @@ emulator, trying the popup and Circle to look up (`scripts/ci/smoke.sh`).
   voice, notification questions and their alarm, listening, text in pictures, the popup over
   other apps, Circle to look up (`CaptureService`, `CaptureView`, `Bubble`, and `Lasso`, which
   decides which words a stroke picks), typed answers and replies in notifications (`Answer`,
-  `TextLog`), the home-screen widget (`Widget`), the log.
-- `scripts/dict/`: builds the dictionary from spanish_data.
+  `TextLog`), which question comes when while the app is closed (`QuizQueue`), the link to
+  Offline Translator (`Translator`, with that app's interface in `src/main/aidl/`), the
+  home-screen widget (`Widget`), the log.
+- `scripts/dict/`: builds the dictionary from spanish_data (`chat.mjs` picks the sentences that
+  work as a text message).
 
 Another language is a new `src/lang/<code>/` with the same exports as `src/lang/es/index.js`,
 and a dictionary builder for it.
@@ -188,6 +224,11 @@ The app's code is © the La Langua contributors, under the GNU General Public Li
 only (`LICENSE`). As an additional permission under section 7 of the GPL, the app may be combined
 and distributed with Google Play services and ML Kit libraries (used to read text in pictures),
 under their own terms.
+
+Also in the app: [uqr](https://github.com/unjs/uqr) (draws QR codes) and
+[zxing-wasm](https://github.com/Sec-ant/zxing-wasm) (reads them), MIT, the latter with
+[ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), Apache 2.0; and the interface files of
+[Offline Translator](https://github.com/DavidVentura/offline-translator), GPL-3.0-or-later or MIT.
 
 The Spanish dictionary in the app is built from:
 

@@ -4,8 +4,10 @@
 // cards can be typed (the Spanish for a meaning, nouns with el/la) and dictation cards always
 // are (hear it, type it): Check says whether it's right, and one tap takes that answer (or the
 // other, when you know better). Typing one of your other words marks the two as a mix-up.
-// Missed cards come back a few cards later. A word that keeps slipping asks for a reminder.
-// At the end: how it went, practice the missed ones again, or export them as a CSV.
+// Missed cards come back a few cards later, and so does a new card until it's been right often
+// enough for its first day. A word that keeps slipping asks for a reminder. At the end: how it
+// went, practice the missed ones again, or export them as a CSV. A tapped notification opens
+// here too, with its one card (see question.js).
 
 import { esc, icon, onAct } from './dom.js';
 import { highlight } from './parts.js';
@@ -13,17 +15,28 @@ import { cardView } from '../core/practice.js';
 import { MODE_LABEL } from '../core/srs.js';
 import { expectedFor, checkTyped, checkDictation, typedOtherWord } from '../core/answer.js';
 import { exportCsv } from './words.js';
+import { buildSession } from '../core/practice.js';
+import { relTime, plural } from '../core/util.js';
 
 const ACCENTS = ['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'];
 
-export function runPractice(app, { cardIds, title = 'Practice' }) {
+/** How often a card on its first day may come back in one session. */
+const MAX_REPEATS = 6;
+
+/**
+ * Runs a session over cardIds. revealed: the first card's answer is showing already; onAnswer:
+ * called once, after the first answer (a question opened from its notification).
+ */
+export function runPractice(app, { cardIds, title = 'Practice', revealed = false, onAnswer = null }) {
   const lib = app.lib;
   const L = app.lang;
   const queue = cardIds.slice();
   const requeued = new Set();
+  const repeats = new Map();
   const results = [];
+  const single = !!onAnswer; // one question, from a notification
   let i = 0;
-  let shown = false;
+  let shown = revealed;
   let verdict = null; // after Check: {ok, text, words?, mixup?}
   let typedText = '';
   const page = app.page(title, (view, pg) => {
@@ -52,7 +65,8 @@ export function runPractice(app, { cardIds, title = 'Practice' }) {
     return c && w ? { c, w } : null;
   }
   const settings = () => lib.settings();
-  const typing = (c) => c.mode === 'write' || (c.mode === 'say' && settings().typeSay);
+  // (not once the answer was revealed in the notification: there's nothing left to type)
+  const typing = (c) => !(revealed && i === 0) && (c.mode === 'write' || (c.mode === 'say' && settings().typeSay));
   const view4 = (w, c) => cardView(L, w, c.mode, { mixups: lib.mixupsOf(w.id), sentences: settings().dictation.sentences });
 
   function draw() {
@@ -180,10 +194,20 @@ export function runPractice(app, { cardIds, title = 'Practice' }) {
   function answer(ok) {
     const cur = current();
     if (!cur) return;
-    lib.answer(cur.c.id, ok, 'app');
+    const next = lib.answer(cur.c.id, ok, 'app');
     const info = lib.lastAnswer;
     results.push({ id: cur.c.id, wordId: cur.w.id, ok });
-    if (!ok && !requeued.has(cur.c.id)) {
+    if (results.length === 1) onAnswer?.(ok);
+    if (lib.dayOneLeft(next) > 0) {
+      // its first day: again a little later, with other words in between (else it waits its 10 minutes)
+      const n = repeats.get(cur.c.id) || 0;
+      const others = new Set(queue.slice(i + 1).map((id) => lib.store.get('cards', id)?.wordId));
+      others.delete(cur.w.id);
+      if (others.size >= 2 && n < MAX_REPEATS) {
+        repeats.set(cur.c.id, n + 1);
+        queue.splice(Math.min(queue.length, i + (ok ? 6 : 4)), 0, cur.c.id);
+      }
+    } else if (!ok && !single && !requeued.has(cur.c.id)) {
       requeued.add(cur.c.id);
       queue.splice(Math.min(queue.length, i + 4), 0, cur.c.id);
     }
@@ -196,12 +220,36 @@ export function runPractice(app, { cardIds, title = 'Practice' }) {
     if (info?.becameStruggling && !lib.word(cur.w.id)?.hook) hookSheet(app, cur.w.id);
   }
 
+  /** One question from a notification: when it comes back, and more practice if there is some. */
+  function answered() {
+    const r = results[0];
+    const w = r && lib.word(r.wordId);
+    const c = r && lib.store.get('cards', r.id);
+    const due = buildSession(lib, { kind: 'mixed' });
+    view.innerHTML = `<div class="view" style="padding:16px">
+      <div class="card" style="text-align:center"><div class="result-big">${r?.ok ? '¡Bien!' : r ? 'Next time' : 'Nothing to ask'}</div>
+        ${w ? `<div style="margin-top:6px"><b>${esc(w.text)}</b> — ${esc(w.meaning || '')}</div><div class="small muted" style="margin-top:4px">Comes back ${esc(relTime(c.due))}</div>` : ''}</div>
+      ${due.length ? `<button class="btn block" data-act="more" style="margin-bottom:10px">${icon('play', 'sm')} Keep practicing (${plural(due.length, 'card')})</button>` : ''}
+      <button class="btn primary block" data-act="done">Done</button></div>`;
+    onAct(view, {
+      more: () => {
+        app.popPage(true);
+        runPractice(app, { cardIds: due });
+      },
+      done: () => app.back(),
+    });
+  }
+
   function summary() {
+    if (single) return answered();
     const right = results.filter((r) => r.ok).length;
     const missedIds = [...new Set(results.filter((r) => !r.ok).map((r) => r.wordId))];
     const missed = missedIds.map((id) => lib.word(id)).filter(Boolean);
+    // on their first day, still to come back today
+    const soon = [...new Set(results.map((r) => r.id))].filter((id) => lib.dayOneLeft(lib.store.get('cards', id)) > 0).map((id) => lib.word(lib.store.get('cards', id).wordId)?.text);
     view.innerHTML = `<div class="view" style="padding:16px">
       <div class="card" style="text-align:center"><div class="result-big">${right}/${results.length}</div><div class="muted">${results.length ? `${Math.round((right / results.length) * 100)}% right` : 'Nothing practiced'}</div></div>
+      ${soon.length ? `<div class="notice info">${icon('sparkle')}<div class="grow small"><b>Back in about 10 minutes:</b> ${esc(soon.slice(0, 6).join(', '))}${soon.length > 6 ? '…' : ''}. New cards need ${plural(settings().dayOne, 'right answer')} on their first day.</div></div>` : ''}
       ${missed.length ? `<div class="section-title">Missed</div><div class="list">${missed.map((w) => `<div class="item"><div class="grow"><div class="t">${esc(w.text)}</div><div class="s">${esc(w.meaning)}</div></div></div>`).join('')}</div>
         <div class="btns" style="margin-bottom:10px"><button class="btn" data-act="again">Practice missed</button><button class="btn" data-act="export">${icon('download', 'sm')} Export missed</button></div>
         <button class="btn block" data-act="toList" style="margin-bottom:10px">${icon('layers', 'sm')} Put missed in a list</button>` : ''}

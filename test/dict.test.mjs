@@ -8,7 +8,8 @@ import { Dictionary, shortMeaning, parseSenses, band } from '../src/core/dict.js
 import * as es from '../src/lang/es/index.js';
 import { stripClitics, verbCandidates } from '../src/lang/es/lemmatize.js';
 import { englishRows } from '../src/core/english-index.js';
-import { literalGloss } from '../src/core/gloss.js';
+import { literalGloss, seemsEnglish } from '../src/core/gloss.js';
+import { asText, isVosotros } from '../scripts/dict/chat.mjs';
 
 function fixture() {
   const db = new DatabaseSync(':memory:');
@@ -40,6 +41,10 @@ function fixture() {
   db.prepare('INSERT INTO freq VALUES (?,?,?)').run('hinchas', 11, 940);
   db.prepare('INSERT INTO sentence VALUES (?,?,?,?)').run(1, 'Pagué la cuenta.', 'I paid the bill.', 123);
   db.prepare('INSERT INTO example VALUES (?,?,?,?)').run(8, 1, 'Pagué', 0);
+  db.prepare('INSERT INTO sentence VALUES (?,?,?,?)').run(2, '¿Ya pagaste la cuenta?', 'Did you pay the bill yet?', 124);
+  const T = db.prepare('INSERT INTO txt VALUES (?,?,?,?,?)');
+  T.run(8, 2, 'pagaste', 1, 0);
+  T.run(8, 1, 'Pagué', 0, 0);
   const E = db.prepare('INSERT OR IGNORE INTO en VALUES (?,?,?,?)');
   for (const [id, , pos, , , senses] of rows) for (const [term, s, k] of englishRows({ pos, senses })) E.run(term, id, s, k);
   const all = async (sql, args) => db.prepare(sql).all(...args);
@@ -161,4 +166,51 @@ test('word for word: forms bent to English, little words read by their neighbors
   );
   // your own meaning of a word you keep comes first
   assert.equal((await literalGloss(d, es, 'el cielo', { own: (id) => (id === 9 ? 'heaven' : '') })).line, 'the heaven');
+});
+
+test('texts for many words at once, questions marked', async () => {
+  const d = fixture();
+  const t = await d.texts([8, 9, 8]);
+  assert.equal(t.has(9), false);
+  assert.deepEqual(
+    t.get(8).map((x) => [x.es, x.q]).sort(),
+    [['Pagué la cuenta.', false], ['¿Ya pagaste la cuenta?', true]],
+  );
+});
+
+test('English or Spanish, to know which way to translate', async () => {
+  const d = fixture();
+  const en = async (t) => seemsEnglish(es, t, await literalGloss(d, es, t));
+  assert.equal(await en("I'll call you later"), true);
+  assert.equal(await en('How do you say this?'), true);
+  assert.equal(await en('living room'), true); // no little words: not in the dictionary
+  assert.equal(await en('Pago la cuenta de la luz'), false);
+  assert.equal(await en('¿Ya pagaste?'), false);
+  assert.equal(await en('te marco luego'), false);
+  assert.equal(seemsEnglish(es, 'Pintamos el techo de blanco.'), false);
+  assert.equal(seemsEnglish(es, 'Battery and the display'), true);
+});
+
+test('which sentences work as a text from someone', () => {
+  const v = (form, lemma) => ({ pos: 'v', form, lemma });
+  const check = (sp, en, tags = [], slots = []) => asText({ es: sp, en, esLevel: 5, enLevel: 5, tags }, { n: sp.split(/\s+/).length, hardest: 500, slotsOf: () => slots });
+  const you = check('¿A qué hora llegaste ahí?', 'What time did you arrive there?', [v('llegaste', 'llegar')], ['2s']);
+  const any = check('¿A qué hora empieza?', 'What time does it start?', [v('empieza', 'empezar')], ['3s']);
+  assert.equal(you.q, true);
+  assert.ok(you.cost < any.cost, 'a question to you comes first');
+  assert.ok(check('¿Quieres que lo pida yo?', 'Would you like me to order it?', [v('quieres', 'querer')], ['2s']));
+  // not on a lock screen, from anyone
+  for (const [sp, en] of [
+    ['Mi padre murió ayer.', 'My father died yesterday.'],
+    ['Te quiero con todo.', 'I love you with everything.'],
+    ['El techo está en llamas.', 'The roof is on fire.'],
+    ['¿Nos puede decir su cuenta bancaria?', 'May we know your bank account?'],
+    ['Eres un idiota, amigo.', "You're an idiot, friend."],
+  ]) assert.equal(check(sp, en), null, sp);
+  // not how a text in Mexico says it
+  assert.equal(check('¿Tenés una habitación más barata?', 'Do you have a cheaper room?'), null);
+  assert.equal(check('¿Qué queréis hacer hoy?', 'What do you want to do today?', [v('queréis', 'querer')]), null);
+  assert.equal(isVosotros({ es: 'Pedidle que venga.', tags: [v('pedidle', 'pedir')] }), true);
+  assert.equal(isVosotros({ es: 'Pídele que venga.', tags: [v('pídele', 'pedir')] }), false);
+  assert.ok(check('No hay nada más después.', 'There is nothing else after.'));
 });

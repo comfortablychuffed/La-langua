@@ -51,6 +51,10 @@ android {
             signingConfig keystorePath ? signingConfigs.release : signingConfigs.debug
         }
     }
+    // The interface of Offline Translator (src/main/aidl), for natural translations of sentences.
+    buildFeatures {
+        aidl = true
+    }
     // Same bytes every time from the same source (no build timestamps in the package).
     dependenciesInfo {
         includeInApk = false
