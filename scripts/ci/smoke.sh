@@ -75,6 +75,9 @@ echo "::group::Setting up the emulator"
 adb root > /dev/null 2>&1
 sleep 3
 adb wait-for-device
+# the screen stays on: a tap on a sleeping one only wakes it
+adb shell svc power stayon true
+adb shell settings put system screen_off_timeout 1800000
 adb install -r -g "$APK" || { warn "The APK didn't install"; exit 0; }
 sleep 8
 # an emulator just booted may show "isn't responding" for its launcher: close such dialogs
