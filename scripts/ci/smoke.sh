@@ -54,6 +54,23 @@ tap_text() {  # regex: taps the first node whose text matches (with "last" after
   adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
 }
 
+reach() {  # regex: scrolls until the first match is in sight, clear of the bar at the bottom, then taps it
+  local hit l t r b w n
+  for n in 1 2 3 4 5 6 7 8 9; do
+    dump
+    if hit=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" "$1"); then
+      read -r l t r b w <<< "$hit"
+      if [ "$t" -gt 220 ] && [ "$b" -lt 2140 ] && [ $((b - t)) -gt 30 ]; then
+        adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
+        return 0
+      fi
+    fi
+    adb shell input swipe 540 1700 540 1000 300
+    sleep 1
+  done
+  return 1
+}
+
 echo "::group::Setting up the emulator"
 adb root > /dev/null 2>&1
 sleep 3
@@ -305,7 +322,7 @@ if [ -f "$LIST" ] && scan_picture "$LIST" 24b; then
     tap_text 'Add (300|29[0-9]) words' && sleep 6
     dump
     shot 24c-list-added
-    if sees 'A friend’s words \(shared\)'; then note "All of them in a list of their own: $(texts | grep -oE 'All words\|[0-9]+|A friend’s words \(shared\)\|[^|]*' | tr '\n' ' ')"; else warn "After adding the list: $(texts | cut -c1-240)"; fi
+    if sees 'A friend’s words \(shared\)'; then note "All of them in a list of their own: $(texts | grep -oE '(All words|A friend’s words \(shared\)) [0-9]+' | tr '\n' ' ')"; else warn "After adding the list: $(texts | cut -c1-240)"; fi
     sleep 5
     note "Examples and forms for them: $(applog | grep -o '[0-9]* words filled in from the dictionary' | tail -1)"
   else
@@ -371,11 +388,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   dump
   shot 15-notification-settings
   if sees 'different words?'; then note "The preview: $(python3 "$HERE/ui.py" texts "$OUT/ui.xml" | tr '\n' ' ' | grep -oE 'The next 2 days.{0,120}')"; else warn "No preview: $(page | cut -c1-300)"; fi
-  for _ in 1 2 3 4 5 6; do
-    if tap_text '^Question$'; then break; fi
-    adb shell input swipe 540 1900 540 900 300
-    sleep 1
-  done
+  reach '^Question$' || warn "No 'Question' to try"
   sleep 4
   # tapping it opens the same message in the app, and it stays in the notifications
   if tap_notification Reply; then
@@ -428,16 +441,22 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   # Another, straight from there; then a word put to rest, brought back, and removed
   step Another '^(Reveal|REVEAL)$' 17d-another && step Reveal 'Got it' 17e-revealed && step '✓ Got it' '^(Another|ANOTHER)$' 17f-got-it &&
     step Rest 'rests for a week' 17g-rest && step 'Until I say' 'is resting' 17h-resting && step Undo 'is back' 17i-back && step Remove 'is removed' 17j-removed
+  # an answered notification goes by itself after two minutes; a question that took its place stays
+  if step Another '^(Reveal|REVEAL|Reply|REPLY)$' 17k-another; then
+    adb shell cmd statusbar collapse
+    sleep 135
+    if [ "$(waiting)" = 1 ]; then note "Two minutes later, the question from Another is still there"; else warn "The question from Another went away by itself: $(waiting) waiting"; fi
+  fi
+  adb shell cmd statusbar expand-notifications
+  sleep 2
+  tap_text '^(Clear all|CLEAR ALL)$|^Clear all notifications$'
+  sleep 2
   adb shell cmd statusbar collapse
   sleep 2
   # "Send one now" three times: two wait, the third takes the first one's place
   adb shell am start -W -n $PKG/.MainActivity
   sleep 3
-  for _ in 1 2 3 4 5 6; do
-    if tap_text '^Send one now$'; then break; fi
-    adb shell input swipe 540 1900 540 700 300
-    sleep 1
-  done
+  reach '^Send one now$'
   sleep 3
   w1=$(waiting)
   tap_text '^Send one now$'
@@ -449,7 +468,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   adb shell cmd statusbar expand-notifications
   sleep 3
   dump
-  shot 17k-two-waiting
+  shot 17l-two-waiting
   if [ "$w1 $w2 $w3" = "1 2 2" ]; then note "Unanswered questions: two wait at once, no more: $(shade)"; else warn "Unanswered questions waiting after each of three: $w1 $w2 $w3: $(shade)"; fi
   # swiped away, both: the next part starts with none
   tap_text '^(Clear all|CLEAR ALL)$|^Clear all notifications$'
@@ -490,7 +509,7 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   adb shell am start -W -n $PKG/.MainActivity
   sleep 5
   tap_text '^Back$' && sleep 2
-  if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Your replies' && sleep 3; then
+  if tap_text '^(Settings|Ajustes)$' && sleep 2 && reach '^Your replies' && sleep 3; then
     for _ in 1 2 3; do
       dump
       sees 'ya la pague ayer' && break
@@ -504,11 +523,8 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   # the word removed in a notification: in the app's Removed list, to bring back
   tap_text '^Back$' && sleep 2
   if tap_text '^Words$' && sleep 3; then
-    for _ in 1 2 3; do
-      tap_text '^Removed' && { sleep 2; break; }
-      adb shell input swipe 540 1800 540 900 300
-      sleep 1
-    done
+    reach '^Removed'
+    sleep 2
     dump
     shot 18b-removed
     if sees 'days left' && sees '^Bring back$'; then note "The removed word is in Words, Removed: $(page | grep -oE 'Removed words stay.*' | cut -c1-220)"; else warn "No removed word in the app: $(page | cut -c1-300)"; fi
@@ -522,16 +538,7 @@ fi
 adb shell am start -W -n $PKG/.MainActivity
 sleep 3
 for _ in 1 2 3; do tap_text '^Back$' || break; sleep 1; done
-backup_page() {
-  tap_text '^(Settings|Ajustes)$' && sleep 2
-  for _ in 1 2 3 4 5 6 7; do
-    tap_text '^Automatic backup' && { sleep 2; return 0; }
-    adb shell input swipe 540 1800 540 700 300
-    sleep 1
-  done
-  return 1
-}
-if backup_page && tap_text '^Pick a folder$' last; then
+if tap_text '^(Settings|Ajustes)$' && sleep 2 && reach '^Automatic backup' && sleep 2 && tap_text '^Pick a folder$' last; then
   sleep 5
   dump
   shot 18c-folder-picker

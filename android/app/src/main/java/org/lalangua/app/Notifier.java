@@ -41,6 +41,11 @@ final class Notifier {
     static final int LISTEN_ID = 4200;
     /** How long Another, Rest and Remove stay after an answer. */
     private static final long AFTER = 2 * 60000L;
+    /**
+     * A question waits for its answer; a month is as good as forever. It has to say a time: before
+     * Android 15 the two minutes of the answered one it takes the place of would go on counting.
+     */
+    private static final long WAITS = 30 * 24 * 3600000L;
     private static final int ACCENT = 0xFFC2502B;
     // PendingIntent.FLAG_MUTABLE (Android 12): a reply box needs Android to fill in what was typed
     private static final int FLAG_MUTABLE = 0x02000000;
@@ -95,7 +100,8 @@ final class Notifier {
     /**
      * What every practice notification has. waiting: the question isn't answered yet, so a tap
      * opens it in the app (shown: with its answer, if that's already revealed here) and leaves the
-     * notification where it is; once answered, a tap opens the word and clears it.
+     * notification where it is; once answered, a tap opens the word and clears it, and so do two
+     * minutes.
      */
     private static NotificationCompat.Builder quizBase(Context ctx, int id, JSONObject item, boolean sound, boolean waiting, boolean shown) {
         String word = item.optString("word", "");
@@ -108,6 +114,7 @@ final class Notifier {
             .setPriority(sound ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_LOW)
             .setOnlyAlertOnce(true)
             .setAutoCancel(!waiting)
+            .setTimeoutAfter(waiting ? WAITS : AFTER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDeleteIntent(broadcast(ctx, 46, id, action(ctx, Quiz.ACTION_DISMISS, key)))
             .setContentIntent(openApp(ctx, route, req(47, id)));
@@ -164,7 +171,7 @@ final class Notifier {
         } else {
             ms.addMessage(reply, System.currentTimeMillis(), you);
             String hint = item.optString("hint");
-            b.setStyle(ms).setSubText("Saved" + (hint.isEmpty() ? "" : " · " + hint)).setTimeoutAfter(AFTER);
+            b.setStyle(ms).setSubText("Saved" + (hint.isEmpty() ? "" : " · " + hint));
             next(ctx, b, id, item);
         }
         return notify(ctx, id, b.build());
@@ -186,8 +193,7 @@ final class Notifier {
         String sub = item.optString("aSub");
         NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
             .setContentTitle(ok ? "✓ Got it" : "✗ Missed")
-            .setContentText(sub.isEmpty() ? a : a + " — " + sub)
-            .setTimeoutAfter(AFTER);
+            .setContentText(sub.isEmpty() ? a : a + " — " + sub);
         next(ctx, b, id, item);
         return notify(ctx, id, b.build());
     }
@@ -222,8 +228,7 @@ final class Notifier {
         String key = item.optString("key");
         NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
             .setContentTitle(name(item) + (days <= 0 ? " is resting" : days <= 7 ? " rests for a week" : " rests for a month"))
-            .setContentText(days <= 0 ? "Bring it back in the app: Words, Resting" : "Then it comes back by itself")
-            .setTimeoutAfter(AFTER);
+            .setContentText(days <= 0 ? "Bring it back in the app: Words, Resting" : "Then it comes back by itself");
         if (days > 0 && days <= 7) {
             b.addAction(0, "A month", broadcast(ctx, 32, id, action(ctx, Quiz.ACTION_REST, key).putExtra(Quiz.EXTRA_DAYS, 30)));
             b.addAction(0, "Until I say", broadcast(ctx, 33, id, action(ctx, Quiz.ACTION_REST, key).putExtra(Quiz.EXTRA_DAYS, 0)));
@@ -238,8 +243,7 @@ final class Notifier {
         String key = item.optString("key");
         NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
             .setContentTitle(name(item) + " is removed")
-            .setContentText("For 30 days it's in the app, under Words, Removed")
-            .setTimeoutAfter(AFTER);
+            .setContentText("For 30 days it's in the app, under Words, Removed");
         b.addAction(0, "Undo", broadcast(ctx, 36, id, action(ctx, Quiz.ACTION_UNDO, key).putExtra(Quiz.EXTRA_WHAT, "remove")));
         b.addAction(0, "Another", broadcast(ctx, 30, id, action(ctx, Quiz.ACTION_ANOTHER, key)));
         return notify(ctx, id, b.build());
@@ -250,8 +254,7 @@ final class Notifier {
         if (!allowed(ctx)) return false;
         NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
             .setContentTitle(name(item) + " is back")
-            .setContentText("With its progress")
-            .setTimeoutAfter(AFTER);
+            .setContentText("With its progress");
         next(ctx, b, id, item);
         return notify(ctx, id, b.build());
     }
@@ -259,7 +262,7 @@ final class Notifier {
     /** After Another, when there's nothing left to ask. */
     static boolean nothing(Context ctx, int id, boolean sound) {
         if (!allowed(ctx)) return false;
-        return notify(ctx, id, quizBase(ctx, id, new JSONObject(), sound, false, true).setContentTitle("That’s all for now").setContentText("New questions come when you open La Langua").setTimeoutAfter(AFTER).build());
+        return notify(ctx, id, quizBase(ctx, id, new JSONObject(), sound, false, true).setContentTitle("That’s all for now").setContentText("New questions come when you open La Langua").build());
     }
 
     /** How Android shows practice questions: the channel's importance (3 and up make a sound), or -1. */
