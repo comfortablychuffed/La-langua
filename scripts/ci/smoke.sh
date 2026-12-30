@@ -360,6 +360,17 @@ reply_in_notification() {  # $1: button text, $2: text to type (spaces as %s), $
 waiting() { adb shell cmd notification list 2> /dev/null | grep -cE "$PKG\|410[0-9]\|"; }  # practice notifications in the shade
 posted() { [ "$(waiting)" -gt 0 ]; }
 shade() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | head -14 | tr '\n' '|' | cut -c1-240; }
+send_one() {  # taps "Send one now", waits for the question, says how long it took
+  local n0 t0
+  n0=$(saved 'Practice question: ')
+  reach '^Send one now$' || { echo "no button"; return; }
+  t0=$(date +%s%N)
+  for _ in $(seq 1 40); do
+    if [ "$(saved 'Practice question: ')" -gt "$n0" ]; then sleep 1; echo "$((($(date +%s%N) - t0) / 1000000 - 1000)) ms"; return; fi
+    sleep 0.2
+  done
+  echo "nothing in $((($(date +%s%N) - t0) / 1000000)) ms"
+}
 step() {  # $1: a button in the notification, $2: what it should show then, $3: the screenshot's name
   adb shell cmd statusbar expand-notifications
   sleep 2
@@ -459,20 +470,14 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   # "Send one now" three times: two wait, the third takes the first one's place
   adb shell am start -W -n $PKG/.MainActivity
   sleep 3
-  reach '^Send one now$'
-  sleep 3
-  w1=$(waiting)
-  tap_text '^Send one now$'
-  sleep 3
-  w2=$(waiting)
-  tap_text '^Send one now$'
-  sleep 3
-  w3=$(waiting)
+  d1=$(send_one); w1=$(waiting)
+  d2=$(send_one); w2=$(waiting)
+  d3=$(send_one); w3=$(waiting)
   adb shell cmd statusbar expand-notifications
   sleep 3
   dump
   shot 17l-two-waiting
-  if [ "$w1 $w2 $w3" = "1 2 2" ]; then note "Unanswered questions: two wait at once, no more: $(shade)"; else warn "Unanswered questions waiting after each of three: $w1 $w2 $w3: $(shade)"; fi
+  if [ "$w1 $w2 $w3" = "1 2 2" ]; then note "Unanswered questions: two wait at once, no more (each came $d1, $d2, $d3 after the tap): $(shade)"; else warn "Unanswered questions waiting after each of three: $w1 $w2 $w3 ($d1, $d2, $d3 after the tap): $(shade)"; fi
   # swiped away, both: the next part starts with none
   tap_text '^(Clear all|CLEAR ALL)$|^Clear all notifications$'
   sleep 3
@@ -636,7 +641,11 @@ fi
 crashes=$(adb logcat -d -b crash | grep -c "FATAL EXCEPTION")
 if [ "$crashes" = "0" ]; then note "No crashes"; else warn "$crashes crash(es): see Android's crash log in the run log"; fi
 echo "::group::La Langua's log"
-applog | tail -150
+adb shell cat /data/data/$PKG/files/log.tsv 2> /dev/null | tr -d '\r' | grep -vE 'Circle to look up: (on|off|bubble at)' | tail -170 |
+  python3 -c 'import sys, time
+for l in sys.stdin:
+    p = l.rstrip("\n").split("\t", 2)
+    if len(p) == 3 and p[1].isdigit(): print(time.strftime("%H:%M:%S", time.localtime(int(p[1]) / 1000)) + "." + p[1][-3:], p[2])'
 echo "::endgroup::"
 echo "::group::Android's crash log"
 adb logcat -d -b crash | tail -120

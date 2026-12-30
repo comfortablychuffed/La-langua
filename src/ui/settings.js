@@ -171,27 +171,35 @@ export function notificationsPage(app) {
   app.page('Notification practice', (view, page) => {
     let status = null;
     let ahead = null; // what the next days bring, with these settings
+    // What the phone says comes a moment after a change, and fills in just these two places: the
+    // rest stays as it is, so a menu that's open or a tap under way isn't lost.
+    const topHtml = () => {
+      const q = lib.settings().quiz;
+      const next = app.nextQuiz || status?.nextAt || 0;
+      const paused = q.pausedUntil > Date.now();
+      const silent = q.on && q.sound && status && status.importance >= 0 && status.importance < 3;
+      return `${status && status.permission === 'denied' ? `<div class="notice warn" style="margin-top:10px">${icon('warn')}<div class="grow small">Notifications are off for La Langua in Android's settings.<div class="btns"><button class="btn sm" data-act="perm">Turn them on</button></div></div></div>` : ''}
+          ${silent ? `<div class="notice warn" style="margin-top:10px">${icon('warn')}<div class="grow small">Android shows these silently (under <b>Silent</b>): no sound, no pop-up. Set <b>Practice questions</b> to <b>Default</b> or <b>Alerting</b> to change it.<div class="btns"><button class="btn sm" data-act="channel">Open the setting</button></div></div></div>` : ''}
+          ${q.on ? `<div class="small muted" style="margin-top:8px">${paused ? `Paused until ${esc(new Date(q.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : next > Date.now() ? `Next one about ${esc(new Date(next).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>` : ''}
+          <div class="ahead" aria-live="polite">${aheadText(ahead)}</div>`;
+    };
+    const footHtml = () => (status ? `<p class="small muted" style="margin-top:12px">${status.queue != null ? `${plural(status.queue, 'question')} ready. ` : ''}${status.lastPostedAt ? `Last one ${esc(new Date(status.lastPostedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}.` : ''}</p>` : '');
     const draw = () => {
       const s = lib.settings();
       const q = s.quiz;
-      const next = app.nextQuiz || status?.nextAt || 0;
       const lists = [...['all', 'due', 'struggling', 'new'].map((id) => ({ id, name: SMART[id] })), ...lib.lists()];
       const hours = [];
       for (let m = 0; m < 24 * 60; m += 30) hours.push(m);
       const days = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
       const paused = q.pausedUntil > Date.now();
       const st = q.styles || {};
-      const silent = q.on && q.sound && status && status.importance >= 0 && status.importance < 3;
       const share = textShare(q);
       const texts = st.question || st.comment;
       const row = (title, sub, control) => `<div class="set"><div class="grow"><div class="t">${title}</div><div class="s">${sub}</div></div>${control}</div>`;
       view.innerHTML = `
         <div class="card"><p style="margin:0 0 10px">Practice arrives in your notifications, answered right there: flip a card (<b>What does “pagar” mean?</b> Reveal, then Got it or Missed), type the Spanish into it, or reply to a text that uses one of your words. No need to open the app.</p>
           <label class="row"><span class="grow t">Send me questions</span><span class="switch"><input type="checkbox" data-key="quiz.on" ${q.on ? 'checked' : ''}><span></span></span></label>
-          ${status && status.permission === 'denied' ? `<div class="notice warn" style="margin-top:10px">${icon('warn')}<div class="grow small">Notifications are off for La Langua in Android's settings.<div class="btns"><button class="btn sm" data-act="perm">Turn them on</button></div></div></div>` : ''}
-          ${silent ? `<div class="notice warn" style="margin-top:10px">${icon('warn')}<div class="grow small">Android shows these silently (under <b>Silent</b>): no sound, no pop-up. Set <b>Practice questions</b> to <b>Default</b> or <b>Alerting</b> to change it.<div class="btns"><button class="btn sm" data-act="channel">Open the setting</button></div></div></div>` : ''}
-          ${q.on ? `<div class="small muted" style="margin-top:8px">${paused ? `Paused until ${esc(new Date(q.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : next > Date.now() ? `Next one about ${esc(new Date(next).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}` : ''}</div>` : ''}
-          <div class="ahead" aria-live="polite">${aheadText(ahead)}</div>
+          <div id="q-top">${topHtml()}</div>
         </div>
         <div class="card ${q.on ? '' : 'faint'}"><h3>How often</h3><div class="chips">${[...new Set([...EVERY, q.everyMin])].sort((x, y) => x - y).map((m) => `<button class="chip${q.everyMin === m ? ' on' : ''}" data-act="every" data-m="${m}">${esc(everyText(m))}${m === QUIZ_DEFAULTS.everyMin ? ` ${REC}` : ''}</button>`).join('')}<button class="chip" data-act="everyOther">Other…</button></div>
           <div class="small muted" style="margin-top:6px">About that often, never exactly on the hour. ${REC} marks what’s recommended, here and below.</div>
@@ -228,7 +236,7 @@ export function notificationsPage(app) {
         </div>
         <div class="card"><h3 style="margin-top:0">Pause</h3><div class="chips"><button class="chip" data-act="pause" data-h="1">1 hour</button><button class="chip" data-act="pause" data-h="3">3 hours</button><button class="chip" data-act="pause" data-h="tomorrow">Until tomorrow</button>${paused ? '<button class="chip on" data-act="resume">Resume now</button>' : ''}</div></div>
         <div class="btns"><button class="btn" data-act="test">${icon('bell', 'sm')} Send one now</button><button class="btn" data-act="sys">Android settings</button></div>
-        ${status ? `<p class="small muted" style="margin-top:12px">${status.queue != null ? `${plural(status.queue, 'question')} ready. ` : ''}${status.lastPostedAt ? `Last one ${esc(new Date(status.lastPostedAt).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}.` : ''}</p>` : ''}`;
+        <div id="q-foot">${footHtml()}</div>`;
     };
     const refreshStatus = async () => {
       try {
@@ -239,7 +247,9 @@ export function notificationsPage(app) {
       if (!app.quizItems) await app.syncQuiz();
       // the same rules the phone follows, over the questions it has now
       ahead = app.quizItems ? preview(app.quizItems, scheduleFrom(lib.settings()), { recent: status?.recent || [], soon: status?.soon || [] }) : null;
-      if (document.body.contains(view)) draw();
+      if (!document.body.contains(view)) return;
+      view.querySelector('#q-top').innerHTML = topHtml();
+      view.querySelector('#q-foot').innerHTML = footHtml();
     };
     page.refresh = draw;
     draw();
