@@ -104,7 +104,7 @@ export function openList(app, listId) {
       const due = lib.dueCards({ listId }).length;
       page.extra.innerHTML = words.length || l.kind !== 'smart' ? `<button class="iconbtn" data-act="menu" aria-label="More">${icon('dots')}</button>` : '';
       if (listId === 'resting') {
-        view.innerHTML = `<p class="small muted" style="margin-top:0">These don’t come up in practice or notifications.</p>${words.length ? `<div class="list">${words.map((w) => `<div class="item"><button class="grow plain" data-act="word" data-id="${esc(w.id)}"><div class="t ellipsis">${esc(w.text)}</div><div class="s ellipsis">${esc(restText(w))}</div></button><button class="btn sm" data-act="wake" data-id="${esc(w.id)}">Bring back</button></div>`).join('')}</div>` : emptyState('moon', 'No words are resting.')}`;
+        view.innerHTML = `<p class="small muted" style="margin-top:0">These don’t come up in practice or notifications.</p>${words.length ? `<div class="list">${words.map((w) => `<div class="item"><button class="grow plain" data-act="word" data-id="${esc(w.id)}"><div class="t">${esc(w.text)}</div><div class="s">${esc(restText(w))}</div></button><button class="btn sm" data-act="wake" data-id="${esc(w.id)}">Bring back</button></div>`).join('')}</div>` : emptyState('moon', 'No words are resting.')}`;
         return;
       }
       view.innerHTML = `<div class="card"><div class="row"><div class="grow"><div class="muted small">${plural(words.length, 'word')} · ${due} due</div></div></div>
@@ -219,7 +219,7 @@ export function openWord(app, wordId) {
         <div class="card"><h3>Practice</h3>${cards
           .map((c) => {
             const r = recall(c);
-            return `<div class="row" style="margin:6px 0"><div class="grow">${esc(MODE_LABEL[c.mode])}</div><span class="small muted">${c.state === 'new' ? 'not yet' : `${c.right}✓ ${c.wrong}✗${r != null ? ` · ${Math.round(r * 100)}% now` : ''} · ${c.due <= Date.now() ? 'due now' : `next ${relTime(c.due)}`}`}</span><span class="strength"><i style="width:${strength(c)}%"></i></span></div>`;
+            return `<div class="row" style="margin:6px 0"><div style="flex:1 0 auto">${esc(MODE_LABEL[c.mode])}</div><span class="small muted" style="text-align:right">${c.state === 'new' ? 'not yet' : `${c.right}✓ ${c.wrong}✗${r != null ? ` · ${Math.round(r * 100)}% now` : ''} · ${c.due <= Date.now() ? 'due now' : `next ${relTime(c.due)}`}`}</span><span class="strength"><i style="width:${strength(c)}%"></i></span></div>`;
           })
           .join('')}
           <div class="btns" style="margin-top:10px"><button class="btn primary" data-act="practice">${icon('play', 'sm')} Practice now</button></div></div>

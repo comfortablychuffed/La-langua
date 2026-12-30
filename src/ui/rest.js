@@ -82,7 +82,7 @@ export function removedPage(app) {
       view.innerHTML = list.length
         ? `<p class="small muted" style="margin-top:0">Removed words stay here for 30 days with their progress, then they’re deleted.</p>
           <div class="list">${list
-            .map((t) => `<div class="item"><div class="grow"><div class="t ellipsis">${esc(t.word.text)}</div><div class="s ellipsis">${esc(t.word.meaning || '')} · ${plural(t.daysLeft, 'day')} left</div></div>
+            .map((t) => `<div class="item"><div class="grow"><div class="t">${esc(t.word.text)}</div><div class="s">${plural(t.daysLeft, 'day')} left${t.word.meaning ? ` · ${esc(t.word.meaning)}` : ''}</div></div>
               <button class="btn sm" data-act="back" data-id="${esc(t.id)}">Bring back</button><button class="iconbtn" data-act="gone" data-id="${esc(t.id)}" aria-label="Delete now">${icon('x', 'sm')}</button></div>`)
             .join('')}</div>`
         : emptyState('trash', 'Nothing here. Words you remove stay here for 30 days.');
