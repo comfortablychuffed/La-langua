@@ -18,7 +18,9 @@ import { openQuestion } from './ui/question.js';
 import { drillSetup } from './ui/drill.js';
 import { listenScreen } from './ui/listen.js';
 import { renderPopup } from './ui/popup.js';
-import { buildQueue, applyJournal, applyTexts, scheduleFrom, textWords } from './core/quiz.js';
+import { buildQueue, applyJournal, applyTexts, applyAsked, scheduleFrom, textWords } from './core/quiz.js';
+import { completeWords } from './core/importer.js';
+import { maybeBackup } from './ui/backup.js';
 import { log, setLogSink, errorText } from './core/log.js';
 import { debounce } from './ui/dom.js';
 
@@ -64,11 +66,19 @@ async function main() {
   const app = new App({ platform, lib, dict, lang, version: VERSION, screens, dictReady });
   window.__app = app;
 
-  // notification practice: answers in, fresh questions out
+  // notification practice: answers in, fresh questions out; asked for while it's under way, it
+  // runs once more, so the last change always counts
   let syncing = null;
+  let more = false;
   app.syncQuiz = () => {
+    more = true;
     if (syncing) return syncing;
-    syncing = syncQuiz(app)
+    syncing = (async () => {
+      while (more) {
+        more = false;
+        await syncQuiz(app);
+      }
+    })()
       .catch((e) => log.warn('quiz', `sync: ${errorText(e)}`))
       .finally(() => (syncing = null));
     return syncing;
@@ -108,14 +118,22 @@ async function main() {
     await checkStops(app);
     if (!app.pages.length) app.refresh();
     app.afterResume?.();
+    await maybeBackup(app);
   });
   platform.onListen((st) => app.onListen?.(st));
   platform.onOpenWord((d) => route(app, d.route || (d.wordId ? `word:${d.wordId}` : '')));
 
+  lib.emptyTrash();
   await app.syncQuiz();
   await checkStops(app);
   if (app.tabName === 'home' && !app.pages.length) app.refresh();
-  backfillFamilies(app);
+  await maybeBackup(app);
+  await backfillFamilies(app);
+  // words added from a code whose examples and forms were still to come
+  if (lib.words().some((w) => w.bare)) {
+    await app.dictReady;
+    await completeWords(lib, dict, lang).catch((e) => log.warn('app', `filling in words: ${errorText(e)}`));
+  }
 }
 
 /**
@@ -137,18 +155,23 @@ function route(app, r) {
 
 async function syncQuiz(app) {
   const { platform, lib, lang, dict } = app;
+  // what was answered and tapped: saved here before the phone lets go of its copy
   const entries = await platform.quizJournal();
   if (entries.length) {
     const r = applyJournal(lib, entries);
+    await lib.store.flush();
     await platform.quizAck(r.last);
     if (r.applied) log.info('quiz', `${r.applied} answers from notifications`);
   }
   const typed = await platform.quizTexts();
   if (typed.length) {
     const r = applyTexts(lib, lang, typed);
+    await lib.store.flush();
     await platform.quizTextsAck(r.last);
-    if (r.applied) log.info('quiz', `${r.applied} replies and typed answers from notifications`);
+    if (r.applied) log.info('quiz', `${r.applied} replies, typed answers and changes from notifications`);
   }
+  const asked = await platform.quizAsked();
+  if (asked.length) await platform.quizAskedAck(applyAsked(lib, asked).last);
   const s = lib.settings();
   let verbs = [];
   if (s.quiz.on && s.quiz.types.conj && s.drill.source === 'top') {
@@ -163,15 +186,16 @@ async function syncQuiz(app) {
   const texts = await wordTexts(app);
   const items = buildQueue(lib, lang, { verbs, texts });
   const r = await platform.quizSync(items, scheduleFrom(s));
-  return r;
+  app.quizItems = items; // for the preview in Settings
+  app.nextQuiz = r?.nextAt || 0;
 }
 
 /**
  * Real sentences for the text-style messages: Map(wordId -> [{es, en, q}]) for the words whose
- * turn comes first (due, then practiced), without the ones that have a prompt pack. Remembered
- * while the app runs. force: also with both styles off (Settings, "Try one now").
+ * turn comes first (textWords), without the ones that have a prompt pack. Remembered while the
+ * app runs. force: also with both styles off (Settings, "Try one now").
  */
-async function wordTexts(app, count = 90, force = false) {
+async function wordTexts(app, count = 160, force = false) {
   const { lib, dict, lang } = app;
   const out = new Map();
   const st = lib.settings().quiz.styles || {};
@@ -180,7 +204,7 @@ async function wordTexts(app, count = 90, force = false) {
   try {
     await app.dictReady;
     const index = lib.promptIndex();
-    const all = lib.listWords(lib.settings().quiz.list || 'all').filter((w) => w.lemmaId != null && !lib.promptsFor(w, lang.fold, index).length);
+    const all = lib.practiceWords(lib.settings().quiz.list || 'all').filter((w) => w.lemmaId != null && !lib.promptsFor(w, lang.fold, index).length);
     const words = textWords(lib, all, { count });
     const need = words.map((w) => w.lemmaId).filter((id) => !app.textCache.has(id));
     if (need.length) {

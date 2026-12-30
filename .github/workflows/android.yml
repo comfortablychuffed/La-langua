@@ -14,9 +14,9 @@
 # app, and the words on the phone would be lost to a reinstall).
 # The built app is checked for its permissions: the run fails if it has INTERNET (La Langua
 # sends nothing anywhere, and the app itself is the proof). Then (not for tags) it is run on an
-# Android emulator, which tries the popup, Circle to look up, practice notifications, scanning a
-# QR code and the link to Offline Translator, and reports what it saw (scripts/ci/smoke.sh); that
-# part informs, it doesn't fail the run.
+# Android emulator, which tries the popup, Circle to look up, practice notifications, scanning
+# QR codes, the automatic backup and the link to Offline Translator, and reports what it saw
+# (scripts/ci/smoke.sh); that part informs, it doesn't fail the run.
 
 name: Android app
 
@@ -211,9 +211,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Make a picture of a QR code to scan
-        run: npm ci --omit=dev && node scripts/ci/qr.mjs qr.png
-
       # The real app and its Spanish files, kept between runs. Without them that part is skipped.
       - uses: actions/cache@v4
         with:
@@ -228,6 +225,14 @@ jobs:
         with:
           name: la-langua-${{ needs.build.outputs.version }}
           path: apk
+
+      # A few words, and a whole list made with the dictionary that's in the app.
+      - name: Make pictures of QR codes to scan
+        run: |
+          npm ci --omit=dev
+          node scripts/ci/qr.mjs qr.png
+          unzip -p apk/la-langua-${{ needs.build.outputs.version }}.apk assets/dict/es.db > es.db
+          node scripts/ci/qr.mjs qr-list.png es.db
 
       - name: Let the emulator use the processor's virtualization (KVM)
         run: |

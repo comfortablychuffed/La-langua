@@ -83,17 +83,31 @@ For apps where you can't select text. Android 11 or later.
 
 ## Sharing words
 
-A list or a single word can go to someone else's La Langua as a QR code, phone to phone:
+All your words, a list or a single word can go to someone else's La Langua as a QR code, phone to
+phone:
 
-1. Open the list, **⋮**, **Share as a QR code** (for one word: the code button on its page).
-2. On the other phone: **Words**, **Scan someone's words**, **Take a photo of it**.
+1. **Words**, **Share all my words**. For one list: open it, **⋮**, **Share as a QR code**. For
+   one word: **Share** on its page.
+2. On the other phone: **Words**, **Scan someone's words**, **Take a photo of it**. Get close, so
+   the code fills most of the picture.
 3. It shows the words with what its own dictionary says about each; pick which to add, and the
    list to put them in.
 
-About 50 words fit in one code; a longer list shows several, to scan in any order. **Send as a
-file instead** shares a CSV for someone who isn't there. The code holds the words, the list's
-name, and your meanings for phrases a dictionary doesn't have. Your progress, notes and reminders
-aren't in it.
+One code holds a whole list, up to about 2,000 words of the dictionary (fewer when many are
+phrases of your own, which bring their meaning along). Both phones need La Langua 0.5.0 or newer
+for that; **Show smaller codes** makes several of about 50 words, for an older version or a
+camera that can't read the big one. **Send as a file instead** shares a CSV for someone who isn't
+there. The code holds the words, the list's name, and your meanings for phrases a dictionary
+doesn't have. Your progress, notes and reminders aren't in it.
+
+## Backups
+
+**Settings**, **Automatic backup**, **Pick a folder**: from then on a copy of everything (words,
+progress, lists, replies, settings) goes there once a week when you open the app, and the last
+five are kept; how often and how many can be changed. If the folder syncs to a computer or a
+cloud, your words are safe even if the phone isn't. **Back up everything now** makes one file by
+hand. To get your words back, on this phone or a new one: **Settings**, **Import**, and pick the
+newest file.
 
 ## Privacy and security
 
@@ -117,8 +131,10 @@ aren't in it.
   button presses pass through it so it can tell when you hold that button; it ignores the rest
   and keeps nothing. Turn it off at any time in Android's accessibility settings.
 - **What the app keeps**: your words, lists, practice history, settings and the log, in the
-  app's private storage. They're left out of Android's cloud backup; Settings → **Back up
-  everything** makes a file you keep yourself (plain JSON: keep it somewhere you trust).
+  app's private storage. They're left out of Android's cloud backup. Backups are files you keep
+  yourself (plain JSON: keep them somewhere you trust). For the automatic one you pick a folder
+  with Android's own picker, which lets the app into that folder and nowhere else; what
+  happens to the folder from there, such as syncing it, is up to you.
 - **What other apps can send it**: selected or shared text (cut to 2,000 characters) and shared
   pictures (only from another app's content link). Its screens can't open links to websites
   (except the project's own page, in your browser), read files directly, or use location.
@@ -153,16 +169,22 @@ and key forms.
   or all of them (vos and vosotros too, to recognize). Weak spots come back more.
 - **Listen**: a list read aloud (Spanish, a pause, the English, the example) with the screen
   off; Pause, Next and Stop are on the notification.
-- **Notification practice**: every 30 minutes to 6 hours, between the hours and on the days you
+- **Notification practice**: every 15 minutes to 12 hours, between the hours and on the days you
   choose, from all words or one list; with sound or silent; pause for an hour, until tomorrow,
-  or turn it off. **Reveal** shows the word, a sentence and its conjugation; **✓ Got it** or
-  **✗ Missed** counts like a practice card. "How do you say…?" questions can be answered by
+  or turn it off. How many new words a day, how many others come before a word is repeated, how
+  many questions are texts, and how many can wait unanswered are settings too, each with a
+  recommended choice, and a line that says how many different words to expect. **Reveal** shows
+  the word, a sentence and its conjugation; **✓ Got it** or **✗ Missed** counts like a practice
+  card, and then **Another** brings the next question right away. "How do you say…?" questions can be answered by
   typing right in the notification. **Text-style** messages use one of your words like a text
   from someone ("¿Ya pagaste la cuenta?"): reply in Spanish in the notification; replies are
   kept in Settings → Your replies to export as a CSV. They're real sentences from Tatoeba,
   picked because they work as a text; **Weird** retires one that doesn't and sends another.
   **Prompt packs** (a CSV of word, style, message) add your own. Tapping a notification opens
   its question in the app, and it stays in the notifications until it's answered.
+- **Rest** or **Remove** a word, from a notification you've answered, a practice card or its page.
+  Rest: it stays out of practice for a week, a month or until you bring it back, and keeps its
+  progress. Remove: it's in **Words**, **Removed** for 30 days, to bring back with its progress.
 - **Home-screen widget**: a card to flip and mark without opening the app (Settings → Home-screen
   widget says how to add it).
 
@@ -192,15 +214,21 @@ cd android && ./gradlew assembleDebug
 GitHub Actions builds the signed APK on every push to `main` and makes a Release for each
 `v*` tag (`.github/workflows/android.yml`); it needs the repository secret
 `LL_KEYSTORE_PASSWORD`. It checks the APK's permissions (no INTERNET) and runs it on an Android
-emulator, trying the popup, Circle to look up, practice notifications, scanning a QR code and the
-link to Offline Translator (`scripts/ci/smoke.sh`).
+emulator, trying the popup, Circle to look up, practice notifications, scanning QR codes, the
+automatic backup and the link to Offline Translator (`scripts/ci/smoke.sh`).
+
+Which notification question comes next is decided on the phone while the app is closed
+(`QuizQueue.java`), and the preview in Settings follows the same rules (`src/core/order.js`). Both
+are tested on the same recorded cases; after changing the rules, record them again:
+`node scripts/order-cases.mjs > test/fixtures/order.tsv`.
 
 ### How it's laid out
 
 - `src/core/`: the dictionary look-ups (and English to Spanish), words and lists, spaced
   repetition (FSRS), typed answers and dictation, the word-for-word reading, look-alikes,
-  coverage, notification questions and text-style messages, sharing words as QR codes, drills,
-  import and backup. Language-neutral.
+  coverage, notification questions, their order and text-style messages, sharing words as QR codes
+  (`places.js`: a word as its place in the dictionary, so a whole list fits), drills, import and
+  backup. Language-neutral.
 - `src/lang/es/`: everything Spanish: the conjugation engine (Wiktionary's `{{es-conj}}`
   rules, 8,710 of 8,828 verbs exactly as Wiktionary has them), finding the base word of a form
   (pronouns attached too: dámelo, quédate), reflexive verbs, plurals and feminines.
@@ -211,7 +239,7 @@ link to Offline Translator (`scripts/ci/smoke.sh`).
   decides which words a stroke picks), typed answers and replies in notifications (`Answer`,
   `TextLog`), which question comes when while the app is closed (`QuizQueue`), the link to
   Offline Translator (`Translator`, with that app's interface in `src/main/aidl/`), the
-  home-screen widget (`Widget`), the log.
+  automatic backup's folder (`AutoBackup`), the home-screen widget (`Widget`), the log.
 - `scripts/dict/`: builds the dictionary from spanish_data (`chat.mjs` picks the sentences that
   work as a text message).
 

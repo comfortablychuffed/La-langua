@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// 0.3.0 and 0.4.0: FSRS scheduling, the first day (three right answers, the next morning), typed answers and dictation, mix-ups, look-alikes, look-ups that count
-// as misses, coverage, prompt packs, replies, notification styles.
+// 0.3.0 and 0.4.0: FSRS scheduling, the first day (three right answers, the next morning), typed
+// answers and dictation, mix-ups, look-alikes, look-ups that count as misses, coverage, prompt
+// packs, replies, notification styles.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store, MemoryBackend } from '../src/core/store.js';
@@ -56,7 +57,7 @@ test('cards from before FSRS keep their progress', async () => {
   const L = new Library(store);
   assert.equal(L.card('w1', 'meaning').s, 20);
   assert.ok(L.card('w1', 'write'));
-  assert.equal(store.kv('schema'), 3);
+  assert.equal(store.kv('schema'), 4);
 });
 
 test('typed answers: accents forgiven, nouns need their article, el agua', () => {
@@ -414,7 +415,7 @@ test('the study defaults: applied once on updating, then yours to change', async
 
 test('the queue keeps the schedule without the app: need for today, from for tomorrow', async () => {
   const L = await lib(new Date(2026, 11, 28, 10).getTime());
-  L.setSettings({ quiz: { on: true, everyMin: 120, types: { meaning: true, say: false, ear: false, conj: false }, styles: { flip: true, type: false, question: false, comment: false } } });
+  L.setSettings({ quiz: { on: true, everyMin: 120, dayOne: 3, types: { meaning: true, say: false, ear: false, conj: false }, styles: { flip: true, type: false, question: false, comment: false } } });
   const words = ['uno', 'dos', 'tres', 'cuatro'].map((t) => {
     L.tick(1000);
     return L.addWord({ text: t, meaning: `m-${t}` });
@@ -430,14 +431,17 @@ test('the queue keeps the schedule without the app: need for today, from for tom
   assert.equal(at(1).need, 2);
   assert.equal(at(1).needBy, new Date(2026, 11, 29, 4).getTime());
   assert.equal(at(1).morning, true);
-  assert.ok(at(1).from <= L.now() + 10 * MIN);
+  assert.equal(at(1).from, undefined); // due in 10 minutes, before the next question comes
   assert.equal(at(2).need, 3); // new: three on its first day, which starts when it's answered
   assert.equal(at(2).needBy, 0);
   assert.equal(at(2).from, undefined);
-  assert.equal(q[0].card, id(0)); // first in line, waiting for its time
-  // the day's new cards used up: no more new ones in the queue
-  L.setSettings({ newPerDay: 2 });
-  assert.equal(buildQueue(L, es, { rnd: () => 0.4 }).some((x) => x.card === id(3)), false);
+  // new words take turns with the others; one a day, so the next one waits for tomorrow
+  assert.deepEqual(q.slice(0, 2).map((x) => x.card), [id(2), id(0)]);
+  assert.equal(at(3).from, new Date(2026, 11, 29, 4).getTime());
+  // notifications ask for one right answer on the first day: enough, and one more to be sure
+  L.setSettings({ quiz: { dayOne: 1 } });
+  const two = buildQueue(L, es, { rnd: () => 0.4 }).find((x) => x.card === id(1));
+  assert.deepEqual([two.need, two.needBy], [1, new Date(2026, 11, 29, 4).getTime()]);
   // asked again on the phone, a question's key has a number after it
   L.setSettings({ dayOne: 1 });
   applyJournal(L, [{ seq: 9, key: 'conj:tener:pret.1s#2', card: '', kind: 'conj', ok: false, at: L.now() }]);

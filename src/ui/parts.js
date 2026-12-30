@@ -5,6 +5,7 @@
 import { esc, icon } from './dom.js';
 import { BAND_LABEL } from '../core/dict.js';
 import { strength } from '../core/srs.js';
+import { isResting } from '../core/library.js';
 
 export function bandPill(band) {
   return `<span class="pill b${band}">${esc(BAND_LABEL[band] || '')}</span>`;
@@ -16,7 +17,7 @@ export function wordRow(lib, w, { act = 'word', extra = '' } = {}) {
   const s = strength(c);
   return `<button class="item" data-act="${act}" data-id="${esc(w.id)}">
     <div class="grow"><div class="t ellipsis">${esc(w.text)}</div><div class="s ellipsis">${esc(w.meaning || '')}</div></div>
-    ${extra}<span class="strength" title="${s}%"><i style="width:${s}%"></i></span></button>`;
+    ${isResting(w) ? `<span class="faint" aria-label="Resting">${icon('moon', 'sm')}</span>` : ''}${extra}<span class="strength" title="${s}%"><i style="width:${s}%"></i></span></button>`;
 }
 
 /** Bold the word's form inside an example sentence. */

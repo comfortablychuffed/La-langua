@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.5.0
+
+- **Practice notifications bring many different words.** Before, the same few could come round
+  again and again: a new word came back until it was right three times that day, a skipped
+  question went back to the front of the line each time the app opened, and texts favored the
+  words already started. Now a word waits until 12 others have been asked (4 if you missed it),
+  and a new one needs one right answer on its first day. In simulated practice with 60 words and a
+  question every 2 hours, two days brought 14 different words, where 0.4.0 brought about 7.
+- **All of that can be set**, with the recommended choice marked ★ and one tap to put them all
+  back (Settings → Notification practice): how often, any time from 15 minutes to 12 hours; new
+  words a day; how many other words before a repeat, and before a missed word; right answers on
+  the first day; how many are texts instead of cards, and from which words; how many unanswered
+  questions wait. A line at the top says what the settings come to: "The next 2 days: about 13
+  questions with 13 different words, 4 of them as texts".
+- **Another, Rest, Remove.** After you answer, the notification stays for two minutes with three
+  buttons: the next question right away, or a break from this word, or it goes. Both are on
+  practice cards and a word's page too.
+- **Rest a word** for a week, a month, or until you bring it back: it stays out of practice and
+  keeps its progress. **Remove** a word you don't need: it's in Words → Removed for 30 days, with
+  its progress, to bring back. Both have Undo.
+- **Unanswered questions wait**, two at a time unless you change it. Before, the next one replaced
+  it, and without a sound.
+- **Your whole list in one QR code.** Words → Share all my words: up to about 2,000 words of the
+  dictionary fit in one code (many phrases of your own take a second one). The other phone needs
+  0.5.0 too; for an older one, Show smaller codes. Built-in lists such as Struggling can be
+  shared and exported as well (⋮).
+- **Automatic backup.** Pick a folder once, and a copy of everything goes there every week, the
+  last five kept. No storage or internet permission: Android lets the app into that folder only.
+  Home says so if it ever stops working.
+- Restoring a backup on another phone no longer makes that phone skip its first notification
+  answers.
+- Opening the app no longer puts the next question off, and the settings show the time the phone
+  really has set.
+- A list exported here and imported again no longer comes back as "All words 12."
+
 ## 0.4.0
 
 - **Tapping a practice notification opens that question**, answer hidden, instead of the word's

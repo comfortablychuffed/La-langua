@@ -11,7 +11,7 @@ import { shuffle } from './util.js';
  * segment, in milliseconds. lang "es" / "en" (the voices are picked on the phone).
  */
 export function buildPlaylist(lib, lang, { listId = 'all', order = 'due', english = true, sentence = true, gap = 1.5, repeat = 1, limit = 200, now = lib.now() } = {}) {
-  let words = lib.listWords(listId, now).filter((w) => w.text);
+  let words = lib.practiceWords(listId, now).filter((w) => w.text);
   if (order === 'due') {
     const dueOf = (w) => Math.min(...lib.cards(w.id).map((c) => (c.state === 'new' ? Infinity : c.due)));
     words.sort((a, b) => dueOf(a) - dueOf(b));

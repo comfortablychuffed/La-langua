@@ -51,6 +51,7 @@ const PATHS = {
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M20 20h1"/>',
   translate: '<path d="M4 5h9M8.5 3v2M11 5c-.8 4-3.4 7-7 8.5M6 8.5c1 2.2 3 4 5.5 5"/><path d="M12.5 21l4.3-10 4.2 10M14 17.5h5.6"/>',
   swap: '<path d="M7 7h13l-4-4M17 17H4l4 4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>',
 };
 
 export function icon(name, cls = '') {

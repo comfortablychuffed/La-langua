@@ -34,6 +34,10 @@ public final class CoreTest {
         return xy;
     }
 
+    private static List<String> words(String s) {
+        return s.isEmpty() ? java.util.Collections.<String>emptyList() : java.util.Arrays.asList(s.split(","));
+    }
+
     public static void main(String[] args) throws Exception {
         File dir = Files.createTempDirectory("ll-test").toFile();
 
@@ -169,32 +173,85 @@ public final class CoreTest {
         long four = now8 + 8 * hour;
         check(QuizQueue.dayEnd(now8, den) == four, "a practice day ends at 4 in the morning");
         check(QuizQueue.dayEnd(now8 + 5 * hour, den) == four && QuizQueue.dayEnd(four, den) == four + 24 * hour, "at 1 in the morning it's still the evening before");
-        check(QuizQueue.next(new long[] { four, 0, 0 }, 0, now8) == 1, "a word for tomorrow morning is skipped tonight");
-        check(QuizQueue.next(new long[] { four, 0, 0 }, 0, four) == 0, "and asked first once it's morning");
-        check(QuizQueue.next(new long[] { four, four - hour, Long.MAX_VALUE }, 2, now8) == 1, "nothing ready: the one that's soonest");
-        check(QuizQueue.next(new long[] {}, 0, now8) == -1 && QuizQueue.next(new long[] { Long.MAX_VALUE }, 0, now8) == -1, "nothing to ask");
-        // waiting: W (tomorrow); then A, B, C. Asked one after another, W stays next in line
-        java.util.List<String> qq = new java.util.ArrayList<>(java.util.Arrays.asList("W", "A", "B", "C"));
-        int qpos = 0;
-        StringBuilder asked = new StringBuilder();
-        for (int i = 0; i < 6; i++) {
-            long[] fr = new long[qq.size()];
-            for (int k = 0; k < fr.length; k++) fr[k] = qq.get(k).equals("W") ? four : 0;
-            int at = QuizQueue.next(fr, qpos % qq.size(), i < 4 ? now8 : four);
-            asked.append(qq.get(at));
-            qpos = QuizQueue.take(qq, at, qpos % qq.size());
+        java.util.List<String> none = java.util.Collections.emptyList();
+        String[] abc = { "a", "b", "c" };
+        boolean[] cards = new boolean[3];
+        check(QuizQueue.pick(new long[] { four, 0, 0 }, abc, cards, now8, none, none, 0, 0, QuizQueue.ANY) == 1, "a word for tomorrow morning is skipped tonight");
+        check(QuizQueue.pick(new long[] { four, 0, 0 }, abc, cards, four, none, none, 0, 0, QuizQueue.ANY) == 0, "and asked first once it's morning");
+        check(QuizQueue.pick(new long[] { four, four - hour, QuizQueue.NEVER }, abc, cards, now8, none, none, 12, 4, QuizQueue.ANY) == 1, "nothing ready: the one that's soonest");
+        check(QuizQueue.pick(new long[] {}, new String[] {}, new boolean[] {}, now8, none, none, 12, 4, QuizQueue.ANY) == -1
+            && QuizQueue.pick(new long[] { QuizQueue.NEVER }, new String[] { "a" }, new boolean[1], now8, none, none, 12, 4, QuizQueue.ANY) == -1, "nothing to ask");
+        // twenty words, each with two cards: 13 different ones before a word comes back
+        java.util.List<String> line = new java.util.ArrayList<>();
+        for (int w = 0; w < 20; w++) {
+            line.add("w" + w);
+            line.add("w" + w);
         }
-        check("ABCAWB".equals(asked.toString()), "a full round, then around again; tomorrow's word when it's tomorrow: " + asked);
+        java.util.List<String> recent = new java.util.ArrayList<>();
+        java.util.List<String> order = new java.util.ArrayList<>();
+        java.util.Set<String> missedWords = new java.util.HashSet<>();
+        for (int i = 0; i < 40; i++) {
+            String[] ws2 = line.toArray(new String[0]);
+            int at = QuizQueue.pick(new long[ws2.length], ws2, new boolean[ws2.length], now8, recent, missedWords, 12, 4, QuizQueue.ANY);
+            String w = line.remove(at);
+            line.add(w);
+            missedWords.remove(w);
+            recent = QuizQueue.noteAsked(recent, w);
+            order.add(w);
+            if (i == 20) missedWords.add(w); // missed: it may come back after four others
+        }
+        int close = 99;
+        for (int i = 0; i < order.size(); i++) for (int k = i + 1; k < order.size(); k++) if (order.get(i).equals(order.get(k))) {
+            if (i != 20) close = Math.min(close, k - i);
+            break;
+        }
+        check(close >= 13, "twelve other words before a word comes back: closest " + close);
+        check(recent.size() == 20, "each word is remembered once");
+        check("w_1".equals(QuizQueue.wordOf("w_1", "x")) && "conj:tener".equals(QuizQueue.wordOf("", "conj:tener:pret.1s#2")), "the word a question is about");
+        // the same cases as the preview in Settings (src/core/order.js)
+        int cases = 0;
+        int wrong = 0;
+        for (String l : Files.readAllLines(new File("test/fixtures/order.tsv").toPath(), java.nio.charset.StandardCharsets.UTF_8)) {
+            String[] f = l.split("\t", -1);
+            boolean same = true;
+            if (f[0].equals("pick")) {
+                String[] its = f[7].isEmpty() ? new String[0] : f[7].split("\\|");
+                long[] froms = new long[its.length];
+                String[] wds = new String[its.length];
+                boolean[] txt = new boolean[its.length];
+                for (int i = 0; i < its.length; i++) {
+                    String[] it = its[i].split("~", -1);
+                    froms[i] = it[0].equals("never") ? QuizQueue.NEVER : Long.parseLong(it[0]);
+                    wds[i] = it[1];
+                    txt[i] = it[2].equals("1");
+                }
+                int want = f[4].equals("text") ? QuizQueue.TEXT : f[4].equals("card") ? QuizQueue.CARD : QuizQueue.ANY;
+                same = QuizQueue.pick(froms, wds, txt, Long.parseLong(f[1]), words(f[5]), words(f[6]), Integer.parseInt(f[2]), Integer.parseInt(f[3]), want) == Integer.parseInt(f[8]);
+            } else if (f[0].equals("mix")) {
+                int share = Integer.parseInt(f[1]);
+                int mix = Integer.parseInt(f[2]);
+                same = QuizQueue.wanted(share, mix) == (f[3].equals("text") ? QuizQueue.TEXT : QuizQueue.CARD) && QuizQueue.nextMix(share, mix, false) == Integer.parseInt(f[4]) && QuizQueue.nextMix(share, mix, true) == Integer.parseInt(f[5]);
+            } else if (f[0].equals("again")) {
+                QuizQueue.Again g = QuizQueue.after(f[1].equals("1"), Integer.parseInt(f[2]), Long.parseLong(f[3]), f[4].equals("1"), Long.parseLong(f[5]), den);
+                String got = g == null ? "none" : g.from + "," + g.need + "," + g.needBy + "," + (g.morning ? 1 : 0) + "," + (g.soon ? 1 : 0);
+                same = got.equals(f[6]);
+            } else continue;
+            cases++;
+            if (!same) {
+                wrong++;
+                if (wrong < 4) System.out.println("     different: " + l);
+            }
+        }
+        check(cases > 500 && wrong == 0, "the phone and the preview agree on " + cases + " recorded cases, " + wrong + " different");
         QuizQueue.Again ag = QuizQueue.after(true, 3, 0, true, now8, den);
-        check(ag != null && ag.need == 2 && ag.needBy == four && ag.from == now8 + QuizQueue.SOON && ag.after == 1, "a new card, right once: two more today");
+        check(ag != null && ag.need == 2 && ag.needBy == four && ag.from == now8 + QuizQueue.SOON && ag.soon, "a new card, right once: two more today");
         ag = QuizQueue.after(false, 2, four, true, now8, den);
-        check(ag.need == 2 && ag.after == 3 && ag.morning, "missed: back after three others, still two to go");
+        check(ag.need == 2 && ag.soon && ag.morning, "missed: back soon, still two to go");
         ag = QuizQueue.after(true, 1, four, true, now8, den);
-        check(ag.from == four && ag.need == 0 && ag.after == 0 && !ag.morning, "right often enough: back the next morning");
+        check(ag.from == four && ag.need == 0 && !ag.soon && !ag.morning, "right often enough: back the next morning");
         check(QuizQueue.after(true, ag.need, ag.needBy, ag.morning, four + hour, den) == null, "and that's it until the app says so");
         check(QuizQueue.after(true, 2, four, true, four + hour, den) == null, "its first day over: once is enough");
         check(QuizQueue.after(true, 0, 0, false, now8, den) == null && QuizQueue.after(false, 0, 0, false, now8, den).need == 0, "any other card: only a miss comes back");
-        check(QuizQueue.after(true, 1, 0, false, now8, den) == null, "with both switched off, as before");
         check("w_1:say#2".equals(QuizQueue.againKey("w_1:say")) && "w_1:say#3".equals(QuizQueue.againKey("w_1:say#2")) && "conj:x:pret.1s#2".equals(QuizQueue.againKey("conj:x:pret.1s")), "a question asked again has its own key");
 
         if (failures > 0) {

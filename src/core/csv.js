@@ -108,9 +108,10 @@ export function writeVocab(words) {
 
 /** "spanish_core_300_5.13.26.csv" -> "Core 300": a list name from a file name. */
 export function listNameFromFile(name) {
-  let n = String(name || '').replace(/\.[a-z0-9]+$/i, '');
+  let n = String(name || '').replace(/\.[a-z][a-z0-9]*$/i, '');
+  n = n.replace(/\s*\(\d+\)$/, ''); // "words (1)": downloaded twice
   n = n.replace(/^(spanish|espanol|español)[_\s-]+/i, '');
-  n = n.replace(/[_\s-]*\d{1,2}[._-]\d{1,2}[._-]\d{2,4}$/, ''); // a date at the end
+  n = n.replace(/[_\s-]*\d{1,2}[._-]\d{1,2}[._-]\d{2,4}([_\s-]\d{3,4})?$/, ''); // a date at the end, with a time (12.28.26-1535)
   n = n.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!n) return 'Imported';
   return n.charAt(0).toUpperCase() + n.slice(1);

@@ -7,7 +7,7 @@
 
 import { readVocab, listNameFromFile } from './csv.js';
 import { unzip } from './zip.js';
-import { keyForms, pickExample } from './words.js';
+import { keyForms, pickExample, wordFields } from './words.js';
 
 /** Files [{name, bytes|text}] -> [{name, text}] with zips opened. */
 export async function expandFiles(files) {
@@ -117,6 +117,25 @@ export async function linkWords(lib, dict, lang, { words = lib.words(), onProgre
     if (onProgress && i % 20 === 0) onProgress(i + 1, todo.length);
   }
   return { linked, tried: todo.length };
+}
+
+/**
+ * Words added many at once from a code come with their meaning only: this gives them their
+ * example, forms and family from the dictionary. Stops and goes on another time if need be.
+ * Returns how many were filled in.
+ */
+export async function completeWords(lib, dict, lang) {
+  let n = 0;
+  for (const { id } of lib.words().filter((w) => w.bare)) {
+    const w = lib.word(id);
+    const entry = w && (await dict.entry(w.lemmaId));
+    if (!lib.word(id)) continue; // removed meanwhile
+    const { example, keyForms: forms, fam } = entry ? wordFields(lang, { lemma: entry, kind: 'word' }, entry) : {};
+    const { bare, ...rest } = lib.word(id);
+    lib.store.put('words', { ...rest, example: rest.example || example || null, keyForms: rest.keyForms || forms || '', fam: rest.fam || fam || [] });
+    n++;
+  }
+  return n;
 }
 
 function pickHit(results, w) {

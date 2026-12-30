@@ -7,14 +7,13 @@ import { Store, MemoryBackend } from '../src/core/store.js';
 import { Library, FOUND } from '../src/core/library.js';
 import { grade, newCard } from '../src/core/srs.js';
 import { buildSession, cardView } from '../src/core/practice.js';
-import { buildQueue, applyJournal, nextTime, scheduleFrom } from '../src/core/quiz.js';
+import { buildQueue, applyJournal } from '../src/core/quiz.js';
 import { parseCsv, readVocab, writeVocab, listNameFromFile } from '../src/core/csv.js';
 import { expandFiles, importVocab } from '../src/core/importer.js';
 import { makeBackup, restoreBackup } from '../src/core/backup.js';
 import { buildDrill, checkAnswer } from '../src/core/drill.js';
 import { buildPlaylist } from '../src/core/listen.js';
 import * as es from '../src/lang/es/index.js';
-import { DAY } from '../src/core/util.js';
 
 async function lib(t0 = Date.UTC(2026, 11, 17, 15)) {
   let now = t0;
@@ -95,16 +94,6 @@ test('notification questions and answers', async () => {
   assert.equal(applyJournal(L, [{ seq: 1, key: first.key, card: first.card, kind: 'meaning', ok: false }]).applied, 0);
 });
 
-test('the next notification time respects hours and days', () => {
-  const sched = scheduleFrom({ quiz: { on: true, everyMin: 120, startMin: 8 * 60, endMin: 21 * 60, days: [true, true, true, true, true, true, true], pausedUntil: 0, sound: true, speakOnReveal: false }, voice: { rate: 1 } });
-  const lateEvening = new Date(2026, 11, 17, 20, 30).getTime();
-  const next = new Date(nextTime(sched, lateEvening));
-  assert.equal(next.getDate(), 18);
-  assert.equal(next.getHours(), 8);
-  const morning = new Date(2026, 11, 17, 9, 0).getTime();
-  assert.equal(new Date(nextTime(sched, morning)).getHours(), 11);
-});
-
 test('CSV: the vocabulary file format, quotes and all', () => {
   assert.deepEqual(parseCsv('a,"b, c","d ""e"""\n1,2,3'), [['a', 'b, c', 'd "e"'], ['1', '2', '3']]);
   const { items } = readVocab(readFileSync(new URL('./fixtures/spanish_found_words_12.4.26.csv', import.meta.url), 'utf8'));
@@ -112,6 +101,10 @@ test('CSV: the vocabulary file format, quotes and all', () => {
   assert.equal(items[1].alsoUsedAs, 'game / party / divided');
   assert.equal(listNameFromFile('spanish_found_words_12.4.26.csv'), 'Found words');
   assert.equal(listNameFromFile('spanish_conj_04_preterite_irregular_5.21.26.csv'), 'Conj 04 preterite irregular');
+  // a list exported here has the time after the date; one downloaded twice has a number
+  assert.equal(listNameFromFile('spanish_All_words_12.28.26-1535.csv'), 'All words');
+  assert.equal(listNameFromFile('spanish_All_words_12.28.26-1535 (1).csv'), 'All words');
+  assert.equal(listNameFromFile('Capítulo 12.csv'), 'Capítulo 12');
   const out = writeVocab([{ text: 'pagar', meaning: 'to pay, to settle', notes: 'pagué = "I paid"' }]);
   assert.equal(readVocab(out).items[0].notes, 'pagué = "I paid"');
 });

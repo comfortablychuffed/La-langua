@@ -82,6 +82,18 @@ export const platform = {
   async quizTextsAck(upTo) {
     await Langua.quizTextsAck({ upTo });
   },
+  /** Which words the questions were about: [{seq, at, card: the word}]. */
+  async quizAsked() {
+    const r = await Langua.quizAsked();
+    return r.entries || [];
+  },
+  async quizAskedAck(upTo) {
+    await Langua.quizAskedAck({ upTo });
+  },
+  /** This word's questions leave the notifications (it's resting, or removed). */
+  async quizForget(word) {
+    await Langua.quizForget({ word });
+  },
   async openQuizChannelSettings() {
     await Langua.openQuizChannelSettings();
   },
@@ -141,6 +153,20 @@ export const platform = {
   },
   async shareFile({ name, mime = 'text/plain', text }) {
     return Langua.shareFile({ name, mime, text });
+  },
+
+  // ---- the automatic backup's folder ----
+  async backupInfo() {
+    return Langua.backupInfo();
+  },
+  async backupFolder() {
+    return Langua.backupFolder();
+  },
+  async backupWrite({ name, text, keep }) {
+    return Langua.backupWrite({ name, text, keep });
+  },
+  async backupOff() {
+    await Langua.backupOff();
   },
 
   async clipboard() {

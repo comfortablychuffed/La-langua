@@ -46,7 +46,7 @@ import org.json.JSONObject;
 /**
  * The bridge between the screens (JavaScript, src/platform/native.js) and Android: the
  * dictionary, the voice, notification practice, listening, text in pictures, photos of QR codes,
- * files, the popup over other apps, Offline Translator, battery settings and the log. Each
+ * files, the automatic backup, the popup over other apps, Offline Translator, battery settings and the log. Each
  * method's name matches native.js.
  */
 @CapacitorPlugin(name = "Langua", permissions = { @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications") })
@@ -187,8 +187,12 @@ public class LanguaPlugin extends Plugin {
 
     @PluginMethod
     public void quizJournal(PluginCall call) {
+        call.resolve(entries(Quiz.journal(getContext())));
+    }
+
+    private static JSObject entries(Journal journal) {
         JSArray out = new JSArray();
-        for (Journal.Entry e : Quiz.journal(getContext()).read()) {
+        for (Journal.Entry e : journal.read()) {
             JSObject o = new JSObject();
             o.put("seq", e.seq);
             o.put("at", e.time);
@@ -200,7 +204,7 @@ public class LanguaPlugin extends Plugin {
         }
         JSObject r = new JSObject();
         r.put("entries", out);
-        call.resolve(r);
+        return r;
     }
 
     @PluginMethod
@@ -235,6 +239,25 @@ public class LanguaPlugin extends Plugin {
     @PluginMethod
     public void quizTextsAck(PluginCall call) {
         Quiz.texts(getContext()).ack(call.getLong("upTo", 0L));
+        call.resolve();
+    }
+
+    /** Which word each notification question was about: [{seq, at, kind, card: the word}]. */
+    @PluginMethod
+    public void quizAsked(PluginCall call) {
+        call.resolve(entries(Quiz.askedLog(getContext())));
+    }
+
+    @PluginMethod
+    public void quizAskedAck(PluginCall call) {
+        Quiz.askedLog(getContext()).ack(call.getLong("upTo", 0L));
+        call.resolve();
+    }
+
+    /** A word was put to rest or removed in the app: its questions leave the notifications. */
+    @PluginMethod
+    public void quizForget(PluginCall call) {
+        Quiz.forget(getContext(), call.getString("word", ""));
         call.resolve();
     }
 
@@ -617,6 +640,71 @@ public class LanguaPlugin extends Plugin {
                 call.reject("Couldn't save the file: " + e.getMessage());
             }
         });
+    }
+
+    // ---- the automatic backup (AutoBackup) -----------------------------------------------------------
+
+    /** {folder: "" when none is picked, ok: Android still allows it, files: copies kept there}. */
+    @PluginMethod
+    public void backupInfo(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("folder", AutoBackup.folder(getContext()));
+        r.put("ok", AutoBackup.allowed(getContext()));
+        r.put("files", AutoBackup.count(getContext()));
+        call.resolve(r);
+    }
+
+    /** Asks for the folder: {folder}, or {} when none was picked. */
+    @PluginMethod
+    public void backupFolder(PluginCall call) {
+        try {
+            startActivityForResult(call, AutoBackup.picker(), "backupFolderResult");
+        } catch (RuntimeException e) {
+            call.reject("This phone has no folder picker");
+        }
+    }
+
+    @ActivityCallback
+    private void backupFolderResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject r = new JSObject();
+        Uri tree = result.getResultCode() == Activity.RESULT_OK && result.getData() != null ? result.getData().getData() : null;
+        if (tree != null) {
+            try {
+                AutoBackup.use(getContext(), tree);
+                r.put("folder", AutoBackup.folder(getContext()));
+                log("A folder for the automatic backup was picked");
+            } catch (RuntimeException e) {
+                call.reject("Android didn't allow that folder: pick another");
+                return;
+            }
+        }
+        call.resolve(r);
+    }
+
+    /** Writes a copy: {ok}, or {error: what to show}. */
+    @PluginMethod
+    public void backupWrite(PluginCall call) {
+        String name = call.getString("name", "la-langua-backup.json");
+        String text = call.getString("text", "");
+        int keep = call.getInt("keep", 5);
+        work.execute(() -> {
+            JSObject r = new JSObject();
+            try {
+                AutoBackup.write(getContext(), name, text.getBytes(StandardCharsets.UTF_8), keep);
+                r.put("ok", true);
+            } catch (IOException e) {
+                log("The automatic backup failed: " + e.getMessage());
+                r.put("error", e.getMessage());
+            }
+            call.resolve(r);
+        });
+    }
+
+    @PluginMethod
+    public void backupOff(PluginCall call) {
+        AutoBackup.off(getContext());
+        call.resolve();
     }
 
     @PluginMethod

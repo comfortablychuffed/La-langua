@@ -3,6 +3,7 @@
 // Practice sessions: which cards come up, and what each card shows before and after "Show".
 
 import { shuffle } from './util.js';
+import { isResting } from './library.js';
 
 /**
  * Card ids for a session. kind:
@@ -12,8 +13,8 @@ import { shuffle } from './util.js';
  *   all    every card of the list, weakest first (practice ahead)
  *   ear    "by ear" cards of the list, due first then the rest
  *   write  dictation cards of the list, due first then the rest
- * A card whose word has a mix-up partner brings the partner's card right after it, so the two
- * are told apart side by side.
+ * Words that are resting stay out. A card whose word has a mix-up partner brings the partner's
+ * card right after it, so the two are told apart side by side.
  */
 export function buildSession(lib, { listId = 'all', kind = 'mixed', size, modes, now = lib.now() } = {}) {
   const s = lib.settings();
@@ -21,18 +22,18 @@ export function buildSession(lib, { listId = 'all', kind = 'mixed', size, modes,
   const m = modes || lib.enabledModes();
   if (kind === 'review') return lib.dueCards({ listId, modes: m, now }).slice(0, n).map((c) => c.id);
   // asking for new words gets them, even past today's allowance (which paces the mixed sessions)
-  if (kind === 'learn') return lib.newCards({ listId, modes: m, limit: n }).map((c) => c.id);
+  if (kind === 'learn') return lib.newCards({ listId, modes: m, limit: n, now }).map((c) => c.id);
   if (kind === 'ear' || kind === 'write') {
     const due = lib.dueCards({ listId, modes: [kind], now });
     const rest = lib
-      .listWords(listId)
+      .practiceWords(listId, now)
       .map((w) => lib.card(w.id, kind))
       .filter((c) => c && !due.includes(c));
     return [...due, ...shuffle(rest)].slice(0, n).map((c) => c.id);
   }
   if (kind === 'all') {
     const cards = lib
-      .listWords(listId)
+      .practiceWords(listId, now)
       .flatMap((w) => m.map((x) => lib.card(w.id, x)))
       .filter(Boolean)
       .sort((a, b) => (a.state === 'new' ? 1 : 0) - (b.state === 'new' ? 1 : 0) || a.ivl - b.ivl || a.due - b.due);
@@ -56,6 +57,7 @@ export function withMixups(lib, ids) {
     const c = lib.store.get('cards', id);
     if (!c) continue;
     for (const other of lib.mixupsOf(c.wordId)) {
+      if (isResting(other, lib.now())) continue;
       const oc = lib.card(other.id, c.mode);
       if (oc && oc.state !== 'new' && !seen.has(oc.id)) {
         seen.add(oc.id);

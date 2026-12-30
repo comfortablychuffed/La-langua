@@ -4,10 +4,12 @@
 # Runs the release APK on an Android emulator in CI and tries what can't be tested off a phone:
 # the app starts (with no internet permission), the look-up popup from a text selection, and
 # Circle to look up: the bubble, the frozen screen, a circle drawn around a word, the popup with
-# what was circled, Add; then holding the volume button; scanning a QR code (a photo with the
-# camera app, and a picture of a code); practice in notifications: tapping one opens its question
-# and leaves it there, a text-style message marked Weird and another answered in the notification,
-# an answer typed into one, and the replies back in the app; that the home-screen widget is
+# what was circled, Add; then holding the volume button; scanning QR codes (a photo with the
+# camera app, a picture of a code with a few words, and one with a whole list); practice in
+# notifications: tapping one opens its question and leaves it there, a text-style message marked
+# Weird and another answered in the notification, an answer typed into one, then Another, Rest,
+# Undo and Remove, two questions waiting at once, and what of that is back in the app; the
+# automatic backup into a folder picked with Android's picker; that the home-screen widget is
 # offered; and the link to Offline Translator, the real one, after refusing a copy signed by
 # someone else (older emulator images can't run its translating part; the workflow's "translator"
 # job does that on Android 16). It reports what it saw: notes on the run's page, and in the run's
@@ -15,6 +17,7 @@
 # (base64 JPEGs between "=====SHOT name=====" and "=====END=====").
 # It never fails the run: an emulator isn't a phone, so it informs, it doesn't block a release.
 #   bash scripts/ci/smoke.sh path/to/app.apk [picture of a QR code] [folder from translator.py] [translator]
+# (a picture of a whole list's code is next to the first one: qr.png, qr-list.png)
 # With "translator" at the end, only the link to Offline Translator is tried.
 
 set +e
@@ -43,10 +46,10 @@ texts() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | head -40 | tr '\n' '|'; }
 page() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | tail -28 | tr '\n' '|'; }
 sees() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | grep -qiE "$1"; }
 applog() { adb shell cat /data/data/$PKG/files/log.tsv 2> /dev/null | cut -f3-; }
-tap_text() {  # regex: taps the first node whose text matches; returns 1 if none
+tap_text() {  # regex: taps the first node whose text matches (with "last" after it, the last one); returns 1 if none
   dump
   local hit
-  hit=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" "$1") || return 1
+  hit=$(python3 "$HERE/ui.py" "${2:-find}" "$OUT/ui.xml" "$1") || return 1
   read -r l t r b _ <<< "$hit"
   adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
 }
@@ -268,34 +271,45 @@ if to_scan && tap_text '^Take a photo of it'; then
 else
   warn "Couldn't reach Scan: $(texts | cut -c1-240)"
 fi
-if [ -f "$QR" ]; then
+scan_picture() {  # $1: the picture, $2: what the screenshots' names start with
   adb shell mkdir -p /sdcard/Pictures
-  adb push "$QR" /sdcard/Pictures/qr.png > /dev/null
+  adb push "$1" "/sdcard/Pictures/$(basename "$1")" > /dev/null
   adb shell content call --uri content://media --method scan_volume --arg external_primary > /dev/null 2>&1
-  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/qr.png > /dev/null 2>&1
+  adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d "file:///sdcard/Pictures/$(basename "$1")" > /dev/null 2>&1
   sleep 3
-  if to_scan && tap_text '^Choose a picture'; then
-    sleep 7
+  if ! { to_scan && tap_text '^Choose a picture'; }; then warn "Couldn't reach Scan again: $(texts | cut -c1-240)"; return 1; fi
+  sleep 7
+  dump
+  shot "$2-picker"
+  if ! tap_text '(Photo|Image|Foto|Media).* (taken|tomada)'; then warn "No picture in the picker: $(texts | cut -c1-240)"; return 1; fi
+  sleep 10
+  dump
+  shot "$2-words-from-code"
+}
+if [ -f "$QR" ] && scan_picture "$QR" 22; then
+  if sees 'Add 3 words'; then
+    note "Read the QR code: $(page | grep -oE 'From a friend.*' | cut -c1-260)"
+    tap_text 'Add 3 words' && sleep 3
     dump
-    shot 22-picker
-    if tap_text '(Photo|Image|Foto|Media).* (taken|tomada)'; then
-      sleep 10
-      dump
-      shot 23-words-from-code
-      if sees 'Add 3 words'; then
-        note "Read the QR code: $(page | grep -oE 'From a friend.*' | cut -c1-260)"
-        tap_text 'Add 3 words' && sleep 3
-        dump
-        shot 24-words-added
-        if sees 'From a friend \(shared\)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
-      else
-        warn "The QR code wasn't read: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
-      fi
-    else
-      warn "No picture in the picker: $(texts | cut -c1-240)"
-    fi
+    shot 24-words-added
+    if sees 'From a friend \(shared\)'; then note "The words are in a list of their own"; else warn "After adding: $(texts | cut -c1-240)"; fi
   else
-    warn "Couldn't reach Scan again: $(texts | cut -c1-240)"
+    warn "The QR code wasn't read: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
+  fi
+fi
+# a whole list of 300 words in one code (the newest picture comes first in the picker)
+LIST="${QR%.png}-list.png"
+if [ -f "$LIST" ] && scan_picture "$LIST" 24b; then
+  if sees 'Add (300|29[0-9]) words'; then
+    note "Read a whole list from one code: $(python3 "$HERE/ui.py" texts "$OUT/ui.xml" | grep -E '300 words|Add [0-9]+ words' | tr '\n' '|')"
+    tap_text 'Add (300|29[0-9]) words' && sleep 6
+    dump
+    shot 24c-list-added
+    if sees 'A friend’s words \(shared\)'; then note "All of them in a list of their own: $(texts | grep -oE 'All words\|[0-9]+|A friend’s words \(shared\)\|[^|]*' | tr '\n' ' ')"; else warn "After adding the list: $(texts | cut -c1-240)"; fi
+    sleep 5
+    note "Examples and forms for them: $(applog | grep -o '[0-9]* words filled in from the dictionary' | tail -1)"
+  else
+    warn "The whole list's code wasn't read: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"
   fi
 fi
 
@@ -323,7 +337,21 @@ reply_in_notification() {  # $1: button text, $2: text to type (spaces as %s), $
   if [ "$(saved "$3")" -gt "$n0" ]; then return 0; fi
   return 1
 }
-posted() { adb shell cmd notification list 2> /dev/null | grep -q "$PKG|4100"; }
+waiting() { adb shell cmd notification list 2> /dev/null | grep -cE "$PKG\|410[0-9]\|"; }  # practice notifications in the shade
+posted() { [ "$(waiting)" -gt 0 ]; }
+shade() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | head -14 | tr '\n' '|' | cut -c1-240; }
+step() {  # $1: a button in the notification, $2: what it should show then, $3: the screenshot's name
+  adb shell cmd statusbar expand-notifications
+  sleep 2
+  if ! tap_text "^($1|${1^^})\$"; then
+    warn "No '$1' button in the notification: $(shade)"
+    return 1
+  fi
+  sleep 3
+  dump
+  shot "$3"
+  if sees "$2"; then note "$1: $(shade)"; else warn "After '$1' the notification shows: $(shade) / $(applog | tail -3 | tr '\n' '|')"; return 1; fi
+}
 tap_notification() {  # $1: a button on it; taps the notification itself, above the button
   adb shell cmd statusbar expand-notifications
   sleep 3
@@ -339,9 +367,11 @@ tap_text '^Back$' && sleep 2
 if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practice' && sleep 3; then
   # the switch at the top of the page (notifications were allowed at install)
   tap_text '^Send me questions'
-  sleep 3
+  sleep 5
+  dump
   shot 15-notification-settings
-  for _ in 1 2 3 4; do
+  if sees 'different words?'; then note "The preview: $(python3 "$HERE/ui.py" texts "$OUT/ui.xml" | tr '\n' ' ' | grep -oE 'The next 2 days.{0,120}')"; else warn "No preview: $(page | cut -c1-300)"; fi
+  for _ in 1 2 3 4 5 6; do
     if tap_text '^Question$'; then break; fi
     adb shell input swipe 540 1900 540 900 300
     sleep 1
@@ -395,12 +425,46 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   dump
   shot 17-typed-result
   note "The notification after the typed answer: $(texts | head -10 | tr '\n' '|' | cut -c1-240)"
+  # Another, straight from there; then a word put to rest, brought back, and removed
+  step Another '^(Reveal|REVEAL)$' 17d-another && step Reveal 'Got it' 17e-revealed && step '✓ Got it' '^(Another|ANOTHER)$' 17f-got-it &&
+    step Rest 'rests for a week' 17g-rest && step 'Until I say' 'is resting' 17h-resting && step Undo 'is back' 17i-back && step Remove 'is removed' 17j-removed
+  adb shell cmd statusbar collapse
+  sleep 2
+  # "Send one now" three times: two wait, the third takes the first one's place
+  adb shell am start -W -n $PKG/.MainActivity
+  sleep 3
+  for _ in 1 2 3 4 5 6; do
+    if tap_text '^Send one now$'; then break; fi
+    adb shell input swipe 540 1900 540 700 300
+    sleep 1
+  done
+  sleep 3
+  w1=$(waiting)
+  tap_text '^Send one now$'
+  sleep 3
+  w2=$(waiting)
+  tap_text '^Send one now$'
+  sleep 3
+  w3=$(waiting)
+  adb shell cmd statusbar expand-notifications
+  sleep 3
+  dump
+  shot 17k-two-waiting
+  if [ "$w1 $w2 $w3" = "1 2 2" ]; then note "Unanswered questions: two wait at once, no more: $(shade)"; else warn "Unanswered questions waiting after each of three: $w1 $w2 $w3: $(shade)"; fi
+  # swiped away, both: the next part starts with none
+  tap_text '^(Clear all|CLEAR ALL)$|^Clear all notifications$'
+  sleep 3
+  note "After clearing the shade, $(waiting) practice notifications are left"
   adb shell cmd statusbar collapse
   sleep 2
   # a card: tapped, backed out of, tapped again and answered in the app
   adb shell am start -W -n $PKG/.MainActivity
   sleep 3
-  tap_text '^Card$' || { adb shell input swipe 540 1900 540 900 300; sleep 1; tap_text '^Card$'; }
+  for _ in 1 2 3 4; do
+    if tap_text '^Card$'; then break; fi
+    adb shell input swipe 540 1000 540 1600 300
+    sleep 1
+  done
   sleep 4
   if tap_notification Reveal; then
     sleep 4
@@ -410,10 +474,11 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
     adb shell input keyevent KEYCODE_BACK
     sleep 2
     if posted; then note "Backed out: the card's notification is still there"; else warn "The card's notification went away without an answer"; fi
+    n0=$(waiting)
     if tap_notification Reveal && sleep 4 && tap_text '^Show$' && sleep 2 && tap_text '^Got it$'; then
       sleep 3
       shot 17c-answered-in-app
-      if posted; then warn "Answered in the app, but the notification is still there"; else note "Answered in the app: the notification is gone"; fi
+      if [ "$(waiting)" -ge "$n0" ]; then warn "Answered in the app, but the notification is still there"; else note "Answered in the app: the notification is gone"; fi
       tap_text '^Done$' && sleep 1
     else
       warn "Couldn't answer the tapped card in the app: $(page | cut -c1-300)"
@@ -436,9 +501,65 @@ if tap_text '^(Settings|Ajustes)$' && sleep 2 && tap_text '^Notification practic
   else
     warn "Couldn't open Your replies: $(texts | head -12 | tr '\n' '|' | cut -c1-300)"
   fi
+  # the word removed in a notification: in the app's Removed list, to bring back
+  tap_text '^Back$' && sleep 2
+  if tap_text '^Words$' && sleep 3; then
+    for _ in 1 2 3; do
+      tap_text '^Removed' && { sleep 2; break; }
+      adb shell input swipe 540 1800 540 900 300
+      sleep 1
+    done
+    dump
+    shot 18b-removed
+    if sees 'days left' && sees '^Bring back$'; then note "The removed word is in Words, Removed: $(page | grep -oE 'Removed words stay.*' | cut -c1-220)"; else warn "No removed word in the app: $(page | cut -c1-300)"; fi
+    tap_text '^Back$' && sleep 1
+  fi
 else
   warn "Couldn't reach Notification practice in the app: $(texts | cut -c1-300)"
 fi
+
+# ---- 6b. the automatic backup: a folder picked with Android's picker, a copy in it ----------------
+adb shell am start -W -n $PKG/.MainActivity
+sleep 3
+for _ in 1 2 3; do tap_text '^Back$' || break; sleep 1; done
+backup_page() {
+  tap_text '^(Settings|Ajustes)$' && sleep 2
+  for _ in 1 2 3 4 5 6 7; do
+    tap_text '^Automatic backup' && { sleep 2; return 0; }
+    adb shell input swipe 540 1800 540 700 300
+    sleep 1
+  done
+  return 1
+}
+if backup_page && tap_text '^Pick a folder$' last; then
+  sleep 5
+  dump
+  shot 18c-folder-picker
+  note "Android's folder picker: $(texts | cut -c1-200)"
+  if tap_text '^(Use this folder|USE THIS FOLDER)$' && sleep 3 && { shot 18d-allow; tap_text '^(Allow|ALLOW)$'; }; then
+    sleep 5
+    dump
+    shot 18e-backed-up
+    copy=$(adb shell ls /sdcard/Documents 2> /dev/null | tr -d '\r' | grep la-langua-backup_auto | head -1)
+    if [ -n "$copy" ]; then note "Backed up to Documents: $copy, $(adb shell stat -c %s "/sdcard/Documents/$copy" | tr -d '\r') bytes, starts $(adb shell head -c 60 "/sdcard/Documents/$copy")"; else warn "No copy in the folder: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"; fi
+    tap_text '^Back up now$' && sleep 4
+    note "Copies after Back up now: $(adb shell ls /sdcard/Documents | grep -c la-langua-backup_auto)"
+    # the folder is gone: it says so instead of failing quietly
+    adb shell mv /sdcard/Documents /sdcard/Elsewhere
+    sleep 2
+    tap_text '^Back up now$' && sleep 4
+    dump
+    shot 18f-folder-gone
+    if sees 'didn.t work'; then note "With the folder gone: $(page | grep -oE 'The last copy[^|]*\|?[^|]*' | cut -c1-200)"; else warn "With the folder gone: $(page | cut -c1-240) / $(applog | tail -4 | tr '\n' '|')"; fi
+    adb shell mv /sdcard/Elsewhere /sdcard/Documents
+  else
+    warn "Couldn't pick the folder: $(texts | cut -c1-300)"
+    adb shell input keyevent KEYCODE_BACK
+  fi
+else
+  warn "Couldn't reach Automatic backup: $(page | cut -c1-300)"
+fi
+
 if adb shell dumpsys appwidget 2> /dev/null | grep -q "org.lalangua.app/.Widget\|org.lalangua.app.Widget"; then note "The home-screen widget is offered to the launcher"; else warn "The home-screen widget isn't listed by Android"; fi
 
 fi  # ONLY

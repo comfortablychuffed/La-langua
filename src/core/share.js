@@ -1,29 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Sharing words as a QR code. The code holds the words themselves: a list's name, and for each
-// word its text and part of speech. The other phone's dictionary fills in the rest (meaning,
-// examples, forms); words the dictionary doesn't have (phrases, slang) bring their meaning along.
-// Nothing about you or your practice is in it: no progress, notes, reminders, look-ups or dates.
+// Sharing words as a QR code. A code holds the words themselves and a list's name; the other
+// phone's dictionary fills in the rest (meaning, examples, forms). Words the dictionary doesn't
+// have (phrases, slang) bring their meaning along. Nothing about you or your practice is in it:
+// no progress, notes, reminders, look-ups or dates.
 //
-// What's in a code: "LL1:" and then base 45 text (letters, digits and a few signs: what QR codes
-// pack tightest, and every reader gives back unchanged) of one byte (1: this format) and the
-// words as lines, packed with zlib (whose checksum tells a damaged code from a good one):
+// Two formats, both base 45 text (letters, digits and a few signs: what QR codes pack tightest,
+// and every reader gives back unchanged) after a prefix:
+//
+// "LL1:" for up to about 50 words; any La Langua from 0.4.0 on reads it. One byte (1: this
+// format) and the words as lines, packed with zlib (whose checksum tells a damaged code):
 //   es <tab> 1/2 <tab> List name
 //   pagar <tab> v
 //   te marco más tarde <tab> p <tab> I'll call you later
+//
+// "LL2:" for a whole list, some 2,000 words in a code (0.5.0 on). Words are places in the
+// dictionary (places.js), so both phones need the same one; the code carries its mark:
+//   2, mark (4 bytes), checksum of the rest (4), part, parts, how many places, their bytes,
+//   the places packed, then zlib: "es <tab> List name" and lines for the other words
+//
 // Each code stands on its own; a longer list becomes several, to scan in any order.
 //
 // A code can come from anyone, so reading one checks everything: sizes are capped (also after
 // unpacking), control characters dropped, and nothing is added without being shown first.
 
 import { toCsv, COLUMNS } from './csv.js';
+import { packPlaces, unpackPlaces } from './places.js';
 
 export const PREFIX = 'LL1:';
+export const PREFIX2 = 'LL2:';
 /** Bytes of words per code: about 50 single words, a code a phone reads easily off a screen. */
 export const PER_CODE = 560;
+/** Bytes in one code of a whole list: as much as a photo of a phone's screen shows clearly. */
+export const PER_CODE2 = 1130;
 const MAX_CODE = 4400; // more than any QR code holds
 const MAX_BYTES = 16 * 1024; // unpacked
 const MAX_WORDS = 300;
+const MAX_PLACES = 20000;
 const MAX_TEXT = 120;
 const MAX_MEANING = 200;
 
@@ -139,43 +152,134 @@ export async function packWords(words, { name = '', lang = 'es', fold = (s) => S
   return out;
 }
 
-export function isCode(text) {
-  return String(text || '').startsWith(PREFIX);
+function crc32(bytes) {
+  let c = -1;
+  for (const b of bytes) {
+    c ^= b;
+    for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
 }
+const four = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const readFour = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+const number = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...number(n >>> 7)]);
 
 /**
- * What a code says: {lang, name, part, parts, words: [{text, pos, meaning}]}. Throws an error
- * with a message to show when it's not one of ours, or damaged.
+ * A whole list -> codes, as few as hold it (one, for most): like packWords, with words the
+ * dictionary has as their places in it. opts: {name, lang, fold, places: Dictionary.places()}.
  */
-export async function unpackCode(text) {
-  const t = String(text || '');
-  if (!t.startsWith(PREFIX)) {
-    throw new Error(/^LL\d+:/.test(t) ? 'This code comes from a newer La Langua. Update the app to read it.' : 'That’s a QR code, but not one with La Langua words.');
+export async function packWhole(words, { name = '', lang = 'es', fold = (s) => String(s).toLowerCase(), places } = {}) {
+  const at = new Set();
+  const lines = [];
+  for (const w of words) {
+    const known = w.lemmaId != null && fold(w.text) === fold(w.lemma || '');
+    const p = known ? places.of(w.lemmaId) : -1;
+    if (p >= 0) at.add(p);
+    else {
+      const l = lineFor(w, fold);
+      if (l && !lines.includes(l)) lines.push(l);
+    }
   }
-  let plain;
-  try {
-    if (t.length > MAX_CODE) throw new Error('too long');
-    const bytes = fromBase45(t.slice(PREFIX.length));
-    if (bytes[0] !== 1) throw new Error('unknown format');
-    plain = new TextDecoder('utf-8', { fatal: true }).decode(await pump(bytes.subarray(1), new DecompressionStream('deflate'), MAX_BYTES));
-  } catch {
-    throw new Error('That code couldn’t be read. Try another photo of it.');
+  const sorted = [...at].sort((a, b) => a - b);
+  if (!sorted.length && !lines.length) return [];
+  const enc = new TextEncoder();
+  const share = (list, i, n) => list.slice(Math.floor((i * list.length) / n), Math.floor(((i + 1) * list.length) / n));
+  for (let n = 1; ; n++) {
+    const codes = [];
+    for (let i = 0; i < n; i++) {
+      const mine = share(sorted, i, n);
+      const other = share(lines, i, n);
+      const packed = packPlaces(mine);
+      const small = await pump(enc.encode([[lang, clean(name, 60)].join('\t'), ...other].join('\n')), new CompressionStream('deflate'));
+      const rest = Uint8Array.from([i + 1, n, ...number(mine.length), ...number(packed.length), ...packed, ...small]);
+      const bytes = Uint8Array.from([2, ...four(places.mark), ...four(crc32(rest)), ...rest]);
+      codes.push({ bytes: bytes.length, text: PREFIX2 + toBase45(bytes), words: mine.length + other.length, part: i + 1, parts: n });
+    }
+    if (n >= 200 || codes.every((c) => c.bytes <= PER_CODE2)) return codes.filter((c) => c.words);
   }
-  const [head, ...lines] = plain.split('\n');
-  const [lang, count = '', name = ''] = head.split('\t');
-  const m = /^(\d{1,3})\/(\d{1,3})$/.exec(count);
+}
+
+export function isCode(text) {
+  return /^LL[12]:/.test(String(text || ''));
+}
+
+/** One line of a code -> {text, pos, meaning}. */
+function wordFrom(line) {
+  const [tx, p = '', mean = ''] = line.split('\t');
+  return { text: clean(tx, MAX_TEXT), pos: FROM_POS[p] || '', meaning: clean(mean, MAX_MEANING) };
+}
+
+/** Lines -> words, each once. */
+function wordsFrom(lines) {
   const words = [];
   const seen = new Set();
   for (const l of lines.slice(0, MAX_WORDS)) {
-    const [tx, p = '', mean = ''] = l.split('\t');
-    const word = { text: clean(tx, MAX_TEXT), pos: FROM_POS[p] || '', meaning: clean(mean, MAX_MEANING) };
+    const word = wordFrom(l);
     const key = `${word.text.toLowerCase()}|${word.pos}`;
     if (!word.text || seen.has(key)) continue;
     seen.add(key);
     words.push(word);
   }
+  return words;
+}
+
+/**
+ * What a code says: {lang, name, part, parts, words: [{text, pos, meaning}]}; words that came as
+ * places in the dictionary are {lemmaId}. places: Dictionary.places(). Throws an error with a
+ * message to show when it's not one of ours, damaged, or from another dictionary.
+ */
+export async function unpackCode(text, { places = null } = {}) {
+  const t = String(text || '');
+  if (!isCode(t)) {
+    throw new Error(/^LL\d+:/.test(t) ? 'This code comes from a newer La Langua. Update the app to read it.' : 'That’s a QR code, but not one with La Langua words.');
+  }
+  const whole = t.startsWith(PREFIX2);
+  let plain;
+  let ids = [];
+  let part = 1;
+  let parts = 1;
+  let other = false;
+  try {
+    if (t.length > MAX_CODE) throw new Error('too long');
+    const bytes = fromBase45(t.slice(PREFIX.length));
+    if (bytes[0] !== (whole ? 2 : 1)) throw new Error('unknown format');
+    let packed = bytes.subarray(1);
+    if (whole) {
+      const rest = bytes.subarray(9);
+      if (rest.length < 6 || readFour(bytes, 5) !== crc32(rest)) throw new Error('damaged');
+      let i = 2;
+      const read = () => {
+        let v = 0;
+        for (let s = 0; s < 28; s += 7) {
+          const b = rest[i++];
+          v |= (b & 127) << s;
+          if (!(b & 128)) return v;
+        }
+        throw new Error('too long');
+      };
+      [part, parts] = rest;
+      const count = read();
+      const size = read();
+      if (count > MAX_PLACES || i + size > rest.length) throw new Error('too long');
+      other = count > 0 && (!places || readFour(bytes, 1) !== places.mark);
+      if (count && !other) {
+        ids = unpackPlaces(rest.subarray(i, i + size), count).map((p) => places.id(p));
+        if (ids.includes(0)) throw new Error('no such word');
+      }
+      packed = rest.subarray(i + size);
+    }
+    plain = new TextDecoder('utf-8', { fatal: true }).decode(await pump(packed, new DecompressionStream('deflate'), MAX_BYTES));
+  } catch {
+    throw new Error('That code couldn’t be read. Try another photo of it.');
+  }
+  if (other) throw new Error('That code was made with a different version of La Langua. Update the app on both phones, or have them show the smaller codes.');
+  const [head, ...lines] = plain.split('\n');
+  const [lang, ...more] = head.split('\t');
+  const [name = ''] = more.slice(-1);
+  const m = whole ? null : /^(\d{1,3})\/(\d{1,3})$/.exec(more[0] || '');
+  const words = [...ids.map((id) => ({ lemmaId: id })), ...wordsFrom(lines)];
   if (!words.length || !/^[a-z]{2,3}$/.test(lang || '')) throw new Error('There are no words in that code.');
-  return { lang, name: clean(name, 60), part: m ? Number(m[1]) : 1, parts: m ? Number(m[2]) : 1, words };
+  return { lang, name: clean(whole || more.length > 1 ? name : '', 60), part: m ? Number(m[1]) : part, parts: m ? Number(m[2]) : parts, words };
 }
 
 /**

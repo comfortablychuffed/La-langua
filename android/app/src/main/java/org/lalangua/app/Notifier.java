@@ -10,10 +10,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.Person;
 import androidx.core.app.RemoteInput;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -24,14 +27,20 @@ import org.json.JSONObject;
  * (an answer box right in the notification, checked by Answer.java), or a text-style message
  * that uses a word (MessagingStyle, like a text from someone) with a Reply box and Weird, for a
  * message that shouldn't come again. Tapping a question opens the same question in the app, and
- * it stays in the notifications until it's answered.
+ * it stays in the notifications until it's answered. Then, for a couple of minutes, it offers
+ * Another, Rest and Remove. Several questions can wait at once, each in a notification of its own
+ * (Quiz.java decides which).
  */
 final class Notifier {
     static final String CH_QUIZ = "quiz";
     static final String CH_QUIET = "quiz_quiet";
     static final String CH_LISTEN = "listen";
+    /** Practice questions use the ids from here on, QUIZ_IDS of them. */
     static final int QUIZ_ID = 4100;
+    static final int QUIZ_IDS = 10;
     static final int LISTEN_ID = 4200;
+    /** How long Another, Rest and Remove stay after an answer. */
+    private static final long AFTER = 2 * 60000L;
     private static final int ACCENT = 0xFFC2502B;
     // PendingIntent.FLAG_MUTABLE (Android 12): a reply box needs Android to fill in what was typed
     private static final int FLAG_MUTABLE = 0x02000000;
@@ -60,11 +69,18 @@ final class Notifier {
         return nm == null || nm.areNotificationsEnabled();
     }
 
-    private static PendingIntent broadcast(Context ctx, String action, int req, String key, Boolean ok) {
+    /** Its own code for each notification's buttons, so one question's don't act on another. */
+    private static int req(int code, int id) {
+        return code + 100 * (id - QUIZ_ID);
+    }
+
+    private static Intent action(Context ctx, String action, String key) {
         Intent i = new Intent(ctx, QuizReceiver.class).setAction(action);
-        if (key != null) i.putExtra(Quiz.EXTRA_KEY, key);
-        if (ok != null) i.putExtra(Quiz.EXTRA_OK, ok.booleanValue());
-        return PendingIntent.getBroadcast(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return key == null ? i : i.putExtra(Quiz.EXTRA_KEY, key);
+    }
+
+    private static PendingIntent broadcast(Context ctx, int code, int id, Intent i) {
+        return PendingIntent.getBroadcast(ctx, req(code, id), i, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     /** Tapping the notification opens the app (route: what to show, such as quiz:w_123:meaning or word:w_123). */
@@ -81,9 +97,10 @@ final class Notifier {
      * opens it in the app (shown: with its answer, if that's already revealed here) and leaves the
      * notification where it is; once answered, a tap opens the word and clears it.
      */
-    private static NotificationCompat.Builder quizBase(Context ctx, JSONObject item, boolean sound, boolean waiting, boolean shown) {
+    private static NotificationCompat.Builder quizBase(Context ctx, int id, JSONObject item, boolean sound, boolean waiting, boolean shown) {
         String word = item.optString("word", "");
-        String route = waiting ? (shown ? "reveal:" : "quiz:") + item.optString("key") : word.isEmpty() ? "" : "word:" + word;
+        String key = item.optString("key");
+        String route = waiting ? (shown ? "reveal:" : "quiz:") + key : word.isEmpty() ? "" : "word:" + word;
         return new NotificationCompat.Builder(ctx, sound ? CH_QUIZ : CH_QUIET)
             .setSmallIcon(R.drawable.ic_stat_langua)
             .setColor(ACCENT)
@@ -92,37 +109,36 @@ final class Notifier {
             .setOnlyAlertOnce(true)
             .setAutoCancel(!waiting)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setDeleteIntent(broadcast(ctx, Quiz.ACTION_DISMISS, 46, item.optString("key"), null))
-            .setContentIntent(openApp(ctx, route, 47));
+            .setDeleteIntent(broadcast(ctx, 46, id, action(ctx, Quiz.ACTION_DISMISS, key)))
+            .setContentIntent(openApp(ctx, route, req(47, id)));
     }
 
     /** A button with a text box: what's typed comes back to QuizReceiver (action) with the key. */
-    private static NotificationCompat.Action replyAction(Context ctx, String action, int req, String key, String button, String hint) {
-        Intent i = new Intent(ctx, QuizReceiver.class).setAction(action).putExtra(Quiz.EXTRA_KEY, key);
+    private static NotificationCompat.Action replyAction(Context ctx, String action, int code, int id, String key, String button, String hint) {
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? FLAG_MUTABLE : 0);
-        PendingIntent pi = PendingIntent.getBroadcast(ctx, req, i, flags);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, req(code, id), action(ctx, action, key), flags);
         RemoteInput input = new RemoteInput.Builder(Quiz.EXTRA_TEXT).setLabel(hint).build();
         // no suggested replies: the point is to write it yourself
         return new NotificationCompat.Action.Builder(0, button, pi).addRemoteInput(input).setAllowGeneratedReplies(false).build();
     }
 
     /** The question, in its style: flip (Reveal), type (an answer box), or a text to reply to. */
-    static boolean question(Context ctx, JSONObject item, boolean sound) {
+    static boolean question(Context ctx, int id, JSONObject item, boolean sound) {
         if (!allowed(ctx)) {
             LanguaApp.log(ctx, "Notifications are off for the app: no practice question");
             return false;
         }
         String style = item.optString("style", "flip");
-        if ("question".equals(style) || "comment".equals(style)) return message(ctx, item, sound, null);
+        if ("question".equals(style) || "comment".equals(style)) return message(ctx, id, item, sound, null);
         String key = item.optString("key");
-        NotificationCompat.Builder b = quizBase(ctx, item, sound, true, false)
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, true, false)
             .setContentTitle(item.optString("q"))
             .setContentText(item.optString("qSub"))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(item.optString("qSub")));
-        if ("type".equals(style)) b.addAction(replyAction(ctx, Quiz.ACTION_TYPED, 48, key, "Answer", "Type the Spanish"));
-        b.addAction(0, "Reveal", broadcast(ctx, Quiz.ACTION_REVEAL, 41, key, null));
-        if ("ear".equals(item.optString("kind"))) b.addAction(0, "▶ Play", broadcast(ctx, Quiz.ACTION_PLAY, 42, key, null));
-        return notify(ctx, QUIZ_ID, b.build());
+        if ("type".equals(style)) b.addAction(replyAction(ctx, Quiz.ACTION_TYPED, 48, id, key, "Answer", "Type the Spanish"));
+        b.addAction(0, "Reveal", broadcast(ctx, 41, id, action(ctx, Quiz.ACTION_REVEAL, key)));
+        if ("ear".equals(item.optString("kind"))) b.addAction(0, "▶ Play", broadcast(ctx, 42, id, action(ctx, Quiz.ACTION_PLAY, key)));
+        return notify(ctx, id, b.build());
     }
 
     /**
@@ -130,7 +146,7 @@ final class Notifier {
      * shouldn't come again. reply: what you answered (shown under it once it's saved, with the
      * word and its meaning), or null.
      */
-    static boolean message(Context ctx, JSONObject item, boolean sound, String reply) {
+    static boolean message(Context ctx, int id, JSONObject item, boolean sound, String reply) {
         if (!allowed(ctx)) return false;
         String key = item.optString("key");
         String from = item.optString("from", "Amigo");
@@ -140,36 +156,110 @@ final class Notifier {
         Person them = new Person.Builder().setName(from).build();
         NotificationCompat.MessagingStyle ms = new NotificationCompat.MessagingStyle(you);
         ms.addMessage(msg, at, them);
-        NotificationCompat.Builder b = quizBase(ctx, item, sound, reply == null, false).setContentTitle(from).setContentText(msg);
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, reply == null, false).setContentTitle(from).setContentText(msg);
         if (reply == null) {
             b.setStyle(ms).setSubText(item.optString("target"));
-            b.addAction(replyAction(ctx, Quiz.ACTION_REPLY, 49, key, "Reply", "Responde en español"));
-            b.addAction(0, "Weird", broadcast(ctx, Quiz.ACTION_WEIRD, 40, key, null));
+            b.addAction(replyAction(ctx, Quiz.ACTION_REPLY, 49, id, key, "Reply", "Responde en español"));
+            b.addAction(0, "Weird", broadcast(ctx, 40, id, action(ctx, Quiz.ACTION_WEIRD, key)));
         } else {
             ms.addMessage(reply, System.currentTimeMillis(), you);
             String hint = item.optString("hint");
-            b.setStyle(ms).setSubText("Saved" + (hint.isEmpty() ? "" : " · " + hint)).setTimeoutAfter(60000);
+            b.setStyle(ms).setSubText("Saved" + (hint.isEmpty() ? "" : " · " + hint)).setTimeoutAfter(AFTER);
+            next(ctx, b, id, item);
         }
-        return notify(ctx, QUIZ_ID, b.build());
+        return notify(ctx, id, b.build());
+    }
+
+    /** After an answer: Another, and for one of your words, Rest and Remove. */
+    private static void next(Context ctx, NotificationCompat.Builder b, int id, JSONObject item) {
+        String key = item.optString("key");
+        b.addAction(0, "Another", broadcast(ctx, 30, id, action(ctx, Quiz.ACTION_ANOTHER, key)));
+        if (item.optString("word").isEmpty()) return;
+        b.addAction(0, "Rest", broadcast(ctx, 31, id, action(ctx, Quiz.ACTION_REST, key).putExtra(Quiz.EXTRA_DAYS, 7)));
+        b.addAction(0, "Remove", broadcast(ctx, 34, id, action(ctx, Quiz.ACTION_REMOVE, key)));
+    }
+
+    /** After Got it or Missed: the answer once more, and what to do next. */
+    static boolean answered(Context ctx, int id, JSONObject item, boolean ok, boolean sound) {
+        if (!allowed(ctx)) return false;
+        String a = item.optString("a");
+        String sub = item.optString("aSub");
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
+            .setContentTitle(ok ? "✓ Got it" : "✗ Missed")
+            .setContentText(sub.isEmpty() ? a : a + " — " + sub)
+            .setTimeoutAfter(AFTER);
+        next(ctx, b, id, item);
+        return notify(ctx, id, b.build());
     }
 
     /** After a typed answer: right or not, the answer, and the word's example and forms. */
-    static boolean typedResult(Context ctx, JSONObject item, Answer.Result r, boolean sound) {
+    static boolean typedResult(Context ctx, int id, JSONObject item, Answer.Result r, boolean sound) {
         if (!allowed(ctx)) return false;
-        String key = item.optString("key");
         StringBuilder body = new StringBuilder(Answer.verdict(r));
         String aSub = item.optString("aSub");
         if (!aSub.isEmpty()) body.append('\n').append(aSub);
         JSONArray lines = item.optJSONArray("lines");
         if (lines != null) for (int i = 0; i < lines.length(); i++) if (!lines.optString(i).isEmpty()) body.append('\n').append(lines.optString(i));
         String expected = item.optString("expected", item.optString("a"));
-        NotificationCompat.Builder b = quizBase(ctx, item, sound, false, true)
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
             .setContentTitle((r.ok ? "✓ " : "✗ ") + expected)
             .setContentText(Answer.verdict(r))
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body.toString()))
-            .setTimeoutAfter(10 * 60000);
-        if (!item.optString("speakA").isEmpty()) b.addAction(0, "🔊", broadcast(ctx, Quiz.ACTION_SPEAK, 45, key, null));
-        return notify(ctx, QUIZ_ID, b.build());
+            .setTimeoutAfter(5 * AFTER);
+        next(ctx, b, id, item);
+        return notify(ctx, id, b.build());
+    }
+
+    /** The word a question is about, for the lines below. */
+    private static String name(JSONObject item) {
+        String t = item.optString("target");
+        return t.isEmpty() ? "This word" : "“" + t + "”";
+    }
+
+    /** After Rest: for how long, longer if you like, or Undo. days 0: until it's brought back. */
+    static boolean resting(Context ctx, int id, JSONObject item, int days, boolean sound) {
+        if (!allowed(ctx)) return false;
+        String key = item.optString("key");
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
+            .setContentTitle(name(item) + (days <= 0 ? " is resting" : days <= 7 ? " rests for a week" : " rests for a month"))
+            .setContentText(days <= 0 ? "Bring it back in the app: Words, Resting" : "Then it comes back by itself")
+            .setTimeoutAfter(AFTER);
+        if (days > 0 && days <= 7) {
+            b.addAction(0, "A month", broadcast(ctx, 32, id, action(ctx, Quiz.ACTION_REST, key).putExtra(Quiz.EXTRA_DAYS, 30)));
+            b.addAction(0, "Until I say", broadcast(ctx, 33, id, action(ctx, Quiz.ACTION_REST, key).putExtra(Quiz.EXTRA_DAYS, 0)));
+        } else b.addAction(0, "Another", broadcast(ctx, 30, id, action(ctx, Quiz.ACTION_ANOTHER, key)));
+        b.addAction(0, "Undo", broadcast(ctx, 35, id, action(ctx, Quiz.ACTION_UNDO, key).putExtra(Quiz.EXTRA_WHAT, "rest")));
+        return notify(ctx, id, b.build());
+    }
+
+    /** After Remove. */
+    static boolean removed(Context ctx, int id, JSONObject item, boolean sound) {
+        if (!allowed(ctx)) return false;
+        String key = item.optString("key");
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
+            .setContentTitle(name(item) + " is removed")
+            .setContentText("For 30 days it's in the app, under Words, Removed")
+            .setTimeoutAfter(AFTER);
+        b.addAction(0, "Undo", broadcast(ctx, 36, id, action(ctx, Quiz.ACTION_UNDO, key).putExtra(Quiz.EXTRA_WHAT, "remove")));
+        b.addAction(0, "Another", broadcast(ctx, 30, id, action(ctx, Quiz.ACTION_ANOTHER, key)));
+        return notify(ctx, id, b.build());
+    }
+
+    /** After Undo. */
+    static boolean back(Context ctx, int id, JSONObject item, boolean sound) {
+        if (!allowed(ctx)) return false;
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, false, true)
+            .setContentTitle(name(item) + " is back")
+            .setContentText("With its progress")
+            .setTimeoutAfter(AFTER);
+        next(ctx, b, id, item);
+        return notify(ctx, id, b.build());
+    }
+
+    /** After Another, when there's nothing left to ask. */
+    static boolean nothing(Context ctx, int id, boolean sound) {
+        if (!allowed(ctx)) return false;
+        return notify(ctx, id, quizBase(ctx, id, new JSONObject(), sound, false, true).setContentTitle("That’s all for now").setContentText("New questions come when you open La Langua").setTimeoutAfter(AFTER).build());
     }
 
     /** How Android shows practice questions: the channel's importance (3 and up make a sound), or -1. */
@@ -188,7 +278,7 @@ final class Notifier {
     }
 
     /** The answer, in the same notification: the word, its example, its conjugation; Missed / Got it. */
-    static boolean answer(Context ctx, JSONObject item, boolean sound) {
+    static boolean answer(Context ctx, int id, JSONObject item, boolean sound) {
         if (!allowed(ctx) || item.length() == 0) return false;
         String key = item.optString("key");
         StringBuilder body = new StringBuilder();
@@ -205,19 +295,33 @@ final class Notifier {
         }
         String text = body.toString();
         String first = text.contains("\n") ? text.substring(0, text.indexOf('\n')) : text;
-        NotificationCompat.Builder b = quizBase(ctx, item, sound, true, true)
+        NotificationCompat.Builder b = quizBase(ctx, id, item, sound, true, true)
             .setContentTitle(item.optString("a"))
             .setContentText(first)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
-            .addAction(0, "✗ Missed", broadcast(ctx, Quiz.ACTION_ANSWER, 43, key, false))
-            .addAction(0, "✓ Got it", broadcast(ctx, Quiz.ACTION_ANSWER, 44, key, true));
-        if (!item.optString("speakA").isEmpty()) b.addAction(0, "🔊", broadcast(ctx, Quiz.ACTION_SPEAK, 45, key, null));
-        return notify(ctx, QUIZ_ID, b.build());
+            .addAction(0, "✗ Missed", broadcast(ctx, 43, id, action(ctx, Quiz.ACTION_ANSWER, key).putExtra(Quiz.EXTRA_OK, false)))
+            .addAction(0, "✓ Got it", broadcast(ctx, 44, id, action(ctx, Quiz.ACTION_ANSWER, key).putExtra(Quiz.EXTRA_OK, true)));
+        if (!item.optString("speakA").isEmpty()) b.addAction(0, "🔊", broadcast(ctx, 45, id, action(ctx, Quiz.ACTION_SPEAK, key)));
+        return notify(ctx, id, b.build());
     }
 
-    static void cancelQuestion(Context ctx) {
+    static void cancel(Context ctx, int id) {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
-        if (nm != null) nm.cancel(QUIZ_ID);
+        if (nm != null) nm.cancel(id);
+    }
+
+    /** The ids of the practice notifications in the shade now, or null when Android doesn't say. */
+    static Set<Integer> active(Context ctx) {
+        try {
+            NotificationManager nm = ctx.getSystemService(NotificationManager.class);
+            StatusBarNotification[] l = nm == null ? null : nm.getActiveNotifications();
+            if (l == null) return null;
+            Set<Integer> out = new HashSet<>();
+            for (StatusBarNotification n : l) if (n.getId() >= QUIZ_ID && n.getId() < QUIZ_ID + QUIZ_IDS) out.add(n.getId());
+            return out;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     /** The listening controls. */

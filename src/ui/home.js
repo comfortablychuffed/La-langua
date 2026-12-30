@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //
 // Home: what's due, one button to practice, the other ways to practice, notification practice
-// at a glance (and a warning when Android shows it silently), what an update changed in the study
-// settings, how many of the most used words you know, words that need a reminder, words you keep looking up, and a warning when Android
-// stopped the app.
+// at a glance (and a warning when Android shows it silently), what's new after an update, how
+// many of the most used words you know, words that need a reminder, words you keep looking up,
+// and a warning when Android stopped the app or the automatic backup didn't work.
 
 import { esc, icon, onAct } from './dom.js';
 import { wordRow } from './parts.js';
 import { buildSession } from '../core/practice.js';
-import { nextTime, scheduleFrom } from '../core/quiz.js';
-import { clock, plural } from '../core/util.js';
+import { clock, everyText, plural } from '../core/util.js';
 import { coverage } from '../core/coverage.js';
 import { topWords, coveragePage } from './coverage.js';
 import { hookSheet } from './practice.js';
+import { backupNotice, backupOn, backupPage, pickBackupFolder } from './backup.js';
 
 export function renderHome(app, view) {
   const lib = app.lib;
@@ -35,10 +35,9 @@ export function renderHome(app, view) {
           <button class="item" data-act="import"><span class="ic">${icon('upload', 'sm')}</span><div class="grow"><div class="t">Bring in your word lists</div><div class="s">CSV files or a zip of decks; each file becomes a list.</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
           <button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Practice in notifications</div><div class="s">A question every couple of hours, answered right there.</div></div><span class="chev">${icon('chev', 'sm')}</span></button>
         </div></div>`;
-  const sched = scheduleFrom(s);
-  const next = nextTime(sched);
+  const next = app.nextQuiz > Date.now() ? app.nextQuiz : 0; // from the phone, once it's told the questions
   const notif = s.quiz.on
-    ? `<button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Notification practice is on</div><div class="s">${s.quiz.pausedUntil > Date.now() ? `Paused until ${new Date(s.quiz.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : `Every ${everyText(s.quiz.everyMin)}, ${clock(s.quiz.startMin)}–${clock(s.quiz.endMin)}${next ? ` · next about ${new Date(next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}`}</div></div><span class="chev">${icon('chev', 'sm')}</span></button>`
+    ? `<button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Notification practice is on</div><div class="s">${s.quiz.pausedUntil > Date.now() ? `Paused until ${new Date(s.quiz.pausedUntil).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : `Every ${s.quiz.everyMin === 60 ? 'hour' : everyText(s.quiz.everyMin)}, ${clock(s.quiz.startMin)}–${clock(s.quiz.endMin)}${next ? ` · next about ${new Date(next).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''}`}</div></div><span class="chev">${icon('chev', 'sm')}</span></button>`
     : t.words
       ? `<button class="item" data-act="notif"><span class="ic">${icon('bell', 'sm')}</span><div class="grow"><div class="t">Practice in notifications</div><div class="s">Off. Turn on for a question every couple of hours.</div></div><span class="chev">${icon('chev', 'sm')}</span></button>`
       : '';
@@ -50,6 +49,8 @@ export function renderHome(app, view) {
   const hooks = lib.wordsNeedingHooks();
   view.innerHTML = `<header class="big"><h1>La <span>Langua</span></h1><span class="pill accent">${esc(app.lang.nativeName)}</span></header>
     ${killNotice(app)}
+    ${backupNotice(app)}
+    ${newsNotice(app)}
     ${studyNotice(app)}
     ${hero}
     <div class="tiles">
@@ -86,6 +87,22 @@ export function renderHome(app, view) {
     import: () => app.screens.importFiles(app),
     look: async (el) => (await import('./lookup.js')).openLookup(app, el.dataset.text),
     word: (el) => app.screens.word(app, el.dataset.id),
+    newsOk: () => {
+      lib.store.delete('kv', 'newsNotice');
+      app.refresh();
+    },
+    newsNotif: () => {
+      lib.store.delete('kv', 'newsNotice');
+      app.screens.notifications(app);
+    },
+    newsBackup: () => {
+      lib.store.delete('kv', 'newsNotice');
+      backupPage(app);
+    },
+    backupFix: async () => {
+      await pickBackupFolder(app);
+      app.refresh();
+    },
     studyOk: () => {
       lib.store.delete('kv', 'studyNotice');
       app.refresh();
@@ -142,10 +159,16 @@ export function startSession(app, { kind = 'mixed', listId = 'all', title = 'Pra
   app.screens.practice(app, { cardIds: ids, title });
 }
 
-function everyText(min) {
-  if (min < 60) return `${min} min`;
-  const h = min / 60;
-  return h === 1 ? 'hour' : `${h} hours`;
+/** After updating to 0.5.0: what's new, with the two things to set up. */
+function newsNotice(app) {
+  if (!app.lib.store.kv('newsNotice')) return '';
+  const on = app.lib.settings().quiz.on;
+  return `<div class="notice info">${icon('sparkle')}<div class="grow"><b>New in this version</b><div class="small"><ul class="small steps" style="margin:4px 0 0">
+      <li>Notifications bring many more different words. You can tune how many, how often, and more.</li>
+      <li>After an answer: <b>Another</b>, <b>Rest</b> or <b>Remove</b>.</li>
+      <li>All your words in one QR code: Words → <b>Share all my words</b>.</li>
+      ${backupOn(app) ? '' : '<li>Automatic backup: your words are only on this phone until you pick a folder for it.</li>'}</ul></div>
+    <div class="btns">${backupOn(app) ? '' : '<button class="btn sm primary" data-act="newsBackup">Set up backup</button>'}${on ? '<button class="btn sm" data-act="newsNotif">Notification settings</button>' : ''}<button class="btn sm" data-act="newsOk">OK</button></div></div></div>`;
 }
 
 /** After updating to 0.4.0: the study settings start from new defaults; what that changed. */

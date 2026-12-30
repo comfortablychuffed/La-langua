@@ -14,6 +14,10 @@ const state = {
   tried: null,
   done: [],
   queue: [],
+  asked: [],
+  forgot: [],
+  sched: null,
+  backup: { folder: '', files: [], error: '' },
   listen: { playing: false, index: 0, items: [] },
   capture: { bubble: true, volume: false, volumeKey: 'up' },
   picture: '',
@@ -93,8 +97,18 @@ export const platform = {
 
   async quizSync(items, schedule) {
     state.queue = items;
+    state.sched = schedule;
     console.info('[web] notification queue', items.length, schedule);
     return { nextAt: 0 };
+  },
+  async quizAsked() {
+    return state.asked.slice();
+  },
+  async quizAskedAck(upTo) {
+    state.asked = state.asked.filter((e) => e.seq > upTo);
+  },
+  async quizForget(word) {
+    state.forgot.push(word);
   },
   async quizJournal() {
     return state.journal.slice();
@@ -104,7 +118,7 @@ export const platform = {
   },
   async quizStatus() {
     const imp = params().get('importance');
-    return { permission: 'granted', nextAt: 0, lastPostedAt: 0, posted: 0, queue: state.queue.length, importance: imp ? Number(imp) : 4, widgets: 0 };
+    return { permission: 'granted', nextAt: 0, lastPostedAt: 0, posted: 0, queue: state.queue.length, importance: imp ? Number(imp) : 4, widgets: 0, recent: [], soon: [] };
   },
   async quizTest() {
     console.info('[web] a test notification:', state.queue[0]);
@@ -222,6 +236,24 @@ export const platform = {
   },
   async shareFile(opts) {
     return this.saveFile(opts);
+  },
+
+  // the automatic backup: kept in memory, to look at in tests
+  async backupInfo() {
+    return { folder: state.backup.folder, ok: !!state.backup.folder && !state.backup.error, files: state.backup.files.length };
+  },
+  async backupFolder() {
+    state.backup = { folder: 'Documents/La Langua', files: [], error: '' };
+    return { folder: state.backup.folder };
+  },
+  async backupWrite({ name, text, keep }) {
+    if (state.backup.error) return { error: state.backup.error };
+    state.backup.files.push({ name, text });
+    while (state.backup.files.length > keep) state.backup.files.shift();
+    return { ok: true };
+  },
+  async backupOff() {
+    state.backup.folder = '';
   },
 
   async clipboard() {

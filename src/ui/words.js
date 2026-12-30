@@ -2,12 +2,13 @@
 //
 // Your words: lists ("playlists") and every word. A list opens with its words and ways to
 // practice it; a word opens to edit what it says (and your reminder for it), which lists it's in,
-// what it's been mixed up with, and how well it's known. Lists and words can be shared as a QR
-// code, and one from another phone scanned (share.js).
+// what it's been mixed up with, and how well it's known, to rest it or remove it (rest.js). All
+// your words, a list or one word can be shared as a QR code, and one from another phone scanned
+// (share.js).
 
 import { esc, icon, onAct, debounce } from './dom.js';
 import { wordRow, emptyState, exampleBlock } from './parts.js';
-import { FOUND, SMART } from '../core/library.js';
+import { FOUND, SMART, isResting } from '../core/library.js';
 import { buildSession } from '../core/practice.js';
 import { writeVocab } from '../core/csv.js';
 import { expandFiles, importVocab, linkWords } from '../core/importer.js';
@@ -15,6 +16,7 @@ import { isBackup, restoreBackup } from '../core/backup.js';
 import { MODE_LABEL, strength, recall } from '../core/srs.js';
 import { isPack } from '../core/messages.js';
 import { shareWords, scanSheet } from './share.js';
+import { restSheet, removeWord, removedPage, restNotice, restText } from './rest.js';
 import { fileStamp, relTime, plural } from '../core/util.js';
 import { log, errorText } from '../core/log.js';
 
@@ -37,18 +39,21 @@ function renderLists(app, el) {
   const lib = app.lib;
   const now = Date.now();
   const count = (id) => lib.listWords(id, now).length;
-  // the mix-ups and looked-up lists show once they have words
-  const smart = ['due', 'struggling', 'mixups', 'lookedup', 'new', 'all'].filter((id) => !['mixups', 'lookedup'].includes(id) || count(id));
+  // the mix-ups, looked-up and resting lists show once they have words
+  const smart = ['due', 'struggling', 'mixups', 'lookedup', 'new', 'resting', 'all'].filter((id) => !['mixups', 'lookedup', 'resting'].includes(id) || count(id));
+  const removed = lib.trash().length;
   const lists = lib.lists();
   el.innerHTML = `<div class="list">${smart
-    .map((id) => `<button class="item" data-act="list" data-id="${id}"><span class="ic">${icon({ due: 'bell', struggling: 'warn', new: 'sparkle', all: 'book', mixups: 'swap', lookedup: 'search' }[id], 'sm')}</span><div class="grow"><div class="t">${esc(SMART[id])}</div></div><span class="count">${count(id)}</span><span class="chev">${icon('chev', 'sm')}</span></button>`)
+    .map((id) => `<button class="item" data-act="list" data-id="${id}"><span class="ic">${icon({ due: 'bell', struggling: 'warn', new: 'sparkle', all: 'book', mixups: 'swap', lookedup: 'search', resting: 'moon' }[id], 'sm')}</span><div class="grow"><div class="t">${esc(SMART[id])}</div></div><span class="count">${count(id)}</span><span class="chev">${icon('chev', 'sm')}</span></button>`)
     .join('')}</div>
     <div class="section-title">Your lists</div>
     <div class="list">${lists
       .map((l) => `<button class="item" data-act="list" data-id="${esc(l.id)}"><span class="ic">${icon(l.id === FOUND ? 'search' : 'layers', 'sm')}</span><div class="grow"><div class="t ellipsis">${esc(l.name)}</div>${l.id === FOUND ? '<div class="s">Words you looked up and kept</div>' : ''}</div><span class="count">${count(l.id)}</span><span class="chev">${icon('chev', 'sm')}</span></button>`)
       .join('')}</div>
     <div class="btns"><button class="btn" data-act="newList">${icon('plus', 'sm')} New list</button><button class="btn" data-act="import">${icon('upload', 'sm')} Import</button></div>
-    <button class="btn block" data-act="scan" style="margin-top:10px">${icon('qr', 'sm')} Scan someone’s words</button>`;
+    ${count('all') ? `<button class="btn block" data-act="shareAll" style="margin-top:10px">${icon('qr', 'sm')} Share all my words</button>` : ''}
+    <button class="btn block" data-act="scan" style="margin-top:10px">${icon('camera', 'sm')} Scan someone’s words</button>
+    ${removed ? `<div class="list" style="margin-top:14px"><button class="item" data-act="removed"><span class="ic">${icon('trash', 'sm')}</span><div class="grow"><div class="t">Removed</div><div class="s">Kept for 30 days</div></div><span class="count">${removed}</span><span class="chev">${icon('chev', 'sm')}</span></button></div>` : ''}`;
   onAct(el, {
     list: (b) => openList(app, b.dataset.id),
     newList: async () => {
@@ -59,13 +64,16 @@ function renderLists(app, el) {
       }
     },
     import: () => importFiles(app),
+    shareAll: () => shareWords(app, lib.words(), SMART.all),
     scan: () => scanSheet(app),
+    removed: () => removedPage(app),
   });
 }
 
 function renderAll(app, el) {
   const lib = app.lib;
-  el.innerHTML = `<div class="search"><input id="f" type="search" placeholder="Filter your words" autocomplete="off"><select id="sort" class="inline"><option value="recent">Newest</option><option value="az">A–Z</option><option value="weak">Weakest</option></select></div><div id="rows"></div>`;
+  el.innerHTML = `<div class="search"><input id="f" type="search" placeholder="Filter your words" autocomplete="off"><select id="sort" class="inline"><option value="recent">Newest</option><option value="az">A–Z</option><option value="weak">Weakest</option></select></div>
+    ${lib.words().length ? `<button class="btn block" data-act="shareAll" style="margin-bottom:12px">${icon('qr', 'sm')} Share all my words</button>` : ''}<div id="rows"></div>`;
   const rows = el.querySelector('#rows');
   const draw = () => {
     const f = app.lang.fold(el.querySelector('#f').value.trim());
@@ -78,7 +86,7 @@ function renderAll(app, el) {
   };
   el.querySelector('#f').addEventListener('input', debounce(draw, 120));
   el.querySelector('#sort').addEventListener('change', draw);
-  onAct(el, { word: (b) => openWord(app, b.dataset.id) });
+  onAct(el, { word: (b) => openWord(app, b.dataset.id), shareAll: () => shareWords(app, lib.words(), SMART.all) });
   draw();
 }
 
@@ -94,7 +102,11 @@ export function openList(app, listId) {
       const words = lib.listWords(listId);
       const verbs = words.filter((w) => w.pos === 'verb').length;
       const due = lib.dueCards({ listId }).length;
-      page.extra.innerHTML = l.kind === 'smart' ? '' : `<button class="iconbtn" data-act="menu" aria-label="More">${icon('dots')}</button>`;
+      page.extra.innerHTML = words.length || l.kind !== 'smart' ? `<button class="iconbtn" data-act="menu" aria-label="More">${icon('dots')}</button>` : '';
+      if (listId === 'resting') {
+        view.innerHTML = `<p class="small muted" style="margin-top:0">These don’t come up in practice or notifications.</p>${words.length ? `<div class="list">${words.map((w) => `<div class="item"><button class="grow plain" data-act="word" data-id="${esc(w.id)}"><div class="t ellipsis">${esc(w.text)}</div><div class="s ellipsis">${esc(restText(w))}</div></button><button class="btn sm" data-act="wake" data-id="${esc(w.id)}">Bring back</button></div>`).join('')}</div>` : emptyState('moon', 'No words are resting.')}`;
+        return;
+      }
       view.innerHTML = `<div class="card"><div class="row"><div class="grow"><div class="muted small">${plural(words.length, 'word')} · ${due} due</div></div></div>
         <div class="btns" style="margin-top:12px"><button class="btn primary" data-act="mixed">${icon('play', 'sm')} Practice</button><button class="btn" data-act="learn">Learn new</button></div>
         <div class="btns" style="margin-top:10px"><button class="btn" data-act="listen">${icon('headphones', 'sm')} Listen</button><button class="btn" data-act="ear">${icon('ear', 'sm')} By ear</button><button class="btn" data-act="write">${icon('keyboard', 'sm')} Dictation</button></div>
@@ -117,6 +129,10 @@ export function openList(app, listId) {
       listen: () => app.screens.listen(app, { listId }),
       drill: () => app.screens.drill(app, { listId }),
       word: (b) => openWord(app, b.dataset.id),
+      wake: (b) => {
+        lib.wakeWord(b.dataset.id);
+        draw();
+      },
       menu: () => listMenu(app, listId),
     });
   });
@@ -191,9 +207,10 @@ export function openWord(app, wordId) {
           ${w.notes ? `<p class="small" style="white-space:pre-wrap">${esc(w.notes)}</p>` : ''}
           ${w.context ? `<p class="small muted">Found in: “${esc(w.context)}”</p>` : ''}
           ${w.hook ? `<div class="hookline">${icon('bulb', 'sm')} ${esc(w.hook)}</div>` : ''}
-          <div class="btns" style="margin-top:10px"><button class="btn sm" data-act="edit">${icon('edit', 'sm')} Edit</button>${w.lemmaId != null || app.lang.isWord(w.text) ? `<button class="btn sm" data-act="dict">${icon('search', 'sm')} Dictionary</button>` : ''}${w.hook ? '' : `<button class="btn sm" data-act="hook">${icon('bulb', 'sm')} Reminder</button>`}<button class="btn sm" data-act="share" aria-label="Share as a QR code">${icon('qr', 'sm')}</button></div>
+          <div class="btns four" style="margin-top:10px"><button class="btn sm" data-act="edit">${icon('edit', 'sm')} Edit</button>${w.lemmaId != null || app.lang.isWord(w.text) ? `<button class="btn sm" data-act="dict">${icon('search', 'sm')} Dictionary</button>` : ''}${w.hook ? '' : `<button class="btn sm" data-act="hook">${icon('bulb', 'sm')} Reminder</button>`}<button class="btn sm" data-act="share">${icon('qr', 'sm')} Share</button></div>
         </div>
         ${mix.length ? `<div class="card"><h3>Mixed up with</h3><div class="chips">${mix.map((m) => `<button class="chip" data-act="open" data-id="${esc(m.id)}">${esc(m.text)} <small>${esc((m.meaning || '').split(';')[0].slice(0, 30))}</small></button>`).join('')}</div><div class="small muted" style="margin-top:6px">They come up one after the other, to tell them apart.</div></div>` : ''}
+        ${restNotice(w)}
         ${held ? `<div class="notice info">${icon('swap')}<div class="grow small">Waiting until <b>${esc(held.text)}</b> is learned: they’re easy to mix up, so this one starts once that one has settled.</div></div>` : ''}
         <div class="card"><h3>Lists</h3><div class="chips">${lib
           .lists()
@@ -202,11 +219,11 @@ export function openWord(app, wordId) {
         <div class="card"><h3>Practice</h3>${cards
           .map((c) => {
             const r = recall(c);
-            return `<div class="row" style="margin:6px 0"><div class="grow">${esc(MODE_LABEL[c.mode])}</div><span class="small muted">${c.state === 'new' ? 'not yet' : `${c.right}✓ ${c.wrong}✗${r != null ? ` · ${Math.round(r * 100)}% now` : ''} · next ${relTime(c.due)}`}</span><span class="strength"><i style="width:${strength(c)}%"></i></span></div>`;
+            return `<div class="row" style="margin:6px 0"><div class="grow">${esc(MODE_LABEL[c.mode])}</div><span class="small muted">${c.state === 'new' ? 'not yet' : `${c.right}✓ ${c.wrong}✗${r != null ? ` · ${Math.round(r * 100)}% now` : ''} · ${c.due <= Date.now() ? 'due now' : `next ${relTime(c.due)}`}`}</span><span class="strength"><i style="width:${strength(c)}%"></i></span></div>`;
           })
           .join('')}
           <div class="btns" style="margin-top:10px"><button class="btn primary" data-act="practice">${icon('play', 'sm')} Practice now</button></div></div>
-        <button class="btn block ghost" data-act="delete" style="color:var(--bad)">${icon('trash', 'sm')} Delete word</button>`;
+        <div class="btns">${isResting(w) ? '' : `<button class="btn" data-act="rest">${icon('moon', 'sm')} Rest it</button>`}<button class="btn" data-act="remove" style="color:var(--bad)">${icon('trash', 'sm')} Remove it</button></div>`;
     };
     page.refresh = draw;
     draw();
@@ -227,12 +244,12 @@ export function openWord(app, wordId) {
         const ids = lib.cards(wordId).filter((c) => lib.enabledModes().includes(c.mode)).map((c) => c.id);
         app.screens.practice(app, { cardIds: ids, title: 'Practice' });
       },
-      delete: async () => {
-        if (await app.confirm(`Delete “${lib.word(wordId).text}” and its practice history?`, { yes: 'Delete', danger: true })) {
-          lib.deleteWord(wordId);
-          app.back();
-        }
+      wake: () => {
+        lib.wakeWord(wordId);
+        draw();
       },
+      rest: () => restSheet(app, wordId, { done: draw }),
+      remove: () => removeWord(app, wordId, { done: () => app.back() }),
     });
   });
 }

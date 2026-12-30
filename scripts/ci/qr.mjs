@@ -1,19 +1,32 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: GPL-3.0-only
 //
-// Makes a picture of a QR code with a few words, as another phone would show it, for the emulator
-// check to scan:  node scripts/ci/qr.mjs out.png
+// Makes a picture of a QR code, as another phone would show it, for the emulator check to scan:
+//   node scripts/ci/qr.mjs out.png              three words
+//   node scripts/ci/qr.mjs out.png dict/es.db   a whole list of 300, with the app's own dictionary
 import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { encode } from 'uqr';
-import { packWords } from '../../src/core/share.js';
+import { packWords, packWhole } from '../../src/core/share.js';
+import { Places } from '../../src/core/places.js';
 
-const words = [
+let words = [
   { text: 'exigir', pos: 'verb', lemma: 'exigir', lemmaId: 1 },
   { text: 'topar', pos: 'verb', lemma: 'topar', lemmaId: 1 },
   { text: 'te marco más tarde', pos: 'phrase', meaning: 'I’ll call you later' },
 ];
-const [code] = await packWords(words, { name: 'From a friend' });
+let code;
+if (process.argv[3]) {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(process.argv[3], { readOnly: true });
+  const places = await Places.from({ all: async (sql, args) => db.prepare(sql).all(...args) });
+  const often = db.prepare('SELECT id, word, pos FROM lemma WHERE rank IS NOT NULL ORDER BY rank, id').all();
+  words = Array.from({ length: 299 }, (_, i) => often[700 + i * 23]).map((l) => ({ text: l.word, pos: l.pos, lemma: l.word, lemmaId: l.id }));
+  words.push({ text: 'te marco más tarde', pos: 'phrase', meaning: 'I’ll call you later' });
+  const codes = await packWhole(words, { name: 'A friend’s words', places });
+  if (codes.length !== 1) throw new Error(`${codes.length} codes for ${words.length} words`);
+  [code] = codes;
+} else [code] = await packWords(words, { name: 'From a friend' });
 const { data, size } = encode(code.text, { ecc: 'L', boostEcc: true, border: 4 });
 
 const W = 1080;

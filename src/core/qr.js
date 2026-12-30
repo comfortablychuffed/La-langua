@@ -6,8 +6,8 @@
 import { encode } from 'uqr';
 import { readBarcodes, prepareZXingModule } from 'zxing-wasm/reader';
 
-/** Long side a photo is read at: enough for a code across a third of the picture. */
-const MAX_SIDE = 2400;
+/** Long sides a photo is read at, one after the other: a big code in a small part of the picture needs more. */
+const SIDES = [2400, 3800];
 
 /** A QR code as an SVG picture: black on white, with the white edge readers need. */
 export function qrSvg(text, { label = 'QR code' } = {}) {
@@ -45,17 +45,24 @@ export async function readQr(url, { wasmUrl = 'zxing_reader.wasm' } = {}) {
   await prepare(wasmUrl);
   const blob = await (await fetch(url)).blob();
   const full = await createImageBitmap(blob);
-  const scale = Math.min(1, MAX_SIDE / Math.max(full.width, full.height));
-  const w = Math.max(1, Math.round(full.width * scale));
-  const h = Math.max(1, Math.round(full.height * scale));
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const g = canvas.getContext('2d', { willReadFrequently: true });
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(full, 0, 0, w, h);
-  full.close();
-  const found = await readBarcodes(g.getImageData(0, 0, w, h), { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 4 });
-  canvas.width = canvas.height = 0;
-  return found.filter((r) => r.isValid && r.text).map((r) => r.text);
+  try {
+    for (const side of SIDES) {
+      const scale = Math.min(1, side / Math.max(full.width, full.height));
+      const w = Math.max(1, Math.round(full.width * scale));
+      const h = Math.max(1, Math.round(full.height * scale));
+      canvas.width = w;
+      canvas.height = h;
+      const g = canvas.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(full, 0, 0, w, h);
+      const found = await readBarcodes(g.getImageData(0, 0, w, h), { formats: ['QRCode'], tryHarder: true, maxNumberOfSymbols: 4 });
+      const texts = found.filter((r) => r.isValid && r.text).map((r) => r.text);
+      if (texts.length || scale === 1) return texts;
+    }
+    return [];
+  } finally {
+    full.close();
+    canvas.width = canvas.height = 0;
+  }
 }

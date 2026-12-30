@@ -11,15 +11,17 @@ import android.content.SharedPreferences;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * The home-screen widget: a practice card to flip and mark without opening the app. It asks from
- * the same queue as notification practice (Quiz.java), skipping text-style messages and "by ear"
- * questions (they need typing or sound), and questions already answered since the app last
- * looked. Got it / Missed go to the same journal, so the app grades them when it opens.
+ * the same queue as notification practice (Quiz.java), by the same rules, skipping text-style
+ * messages and "by ear" questions (they need typing or sound), and questions already answered
+ * since the app last looked. Got it / Missed go to the same journal, so the app grades them when
+ * it opens.
  * Not exported: only Android (adding or updating the widget) and the widget's own buttons can
  * reach it.
  */
@@ -30,7 +32,6 @@ public class Widget extends AppWidgetProvider {
     static final String ACTION_NEXT = "org.lalangua.app.WIDGET_NEXT";
     private static final String P_KEY = "widgetKey";
     private static final String P_SHOWN = "widgetShown";
-    private static final String P_POS = "widgetPos";
 
     @Override
     public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
@@ -53,7 +54,9 @@ public class Widget extends AppWidgetProvider {
                     answer(ctx, ACTION_OK.equals(intent.getAction()));
                     break;
                 case ACTION_NEXT:
-                    advance(ctx);
+                    synchronized (Quiz.class) {
+                        moveOn(ctx, current(ctx));
+                    }
                     refresh(ctx);
                     break;
                 default:
@@ -89,47 +92,52 @@ public class Widget extends AppWidgetProvider {
         return ("flip".equals(style) || "type".equals(style)) && !"msg".equals(kind) && !"ear".equals(kind);
     }
 
-    /** The question showing: the one picked before if it's still waiting, else the next. */
-    static synchronized JSONObject current(Context ctx) {
-        JSONArray q = Quiz.queue(ctx);
-        if (q.length() == 0) return null;
-        SharedPreferences p = LanguaApp.prefs(ctx);
-        Set<String> answered = new HashSet<>();
-        for (Journal.Entry e : Quiz.journal(ctx).read()) answered.add(e.key);
-        String key = p.getString(P_KEY, "");
-        if (!key.isEmpty()) {
-            for (int i = 0; i < q.length(); i++) {
-                JSONObject it = q.optJSONObject(i);
-                if (it != null && key.equals(it.optString("key")) && !answered.contains(key)) return it;
+    /**
+     * The question showing: the one picked before if it's still waiting (and a notification hasn't
+     * just asked about the same word, unless its answer is out already), else the next.
+     */
+    static JSONObject current(Context ctx) {
+        synchronized (Quiz.class) {
+            List<JSONObject> q = Quiz.items(ctx);
+            if (q.isEmpty()) return null;
+            SharedPreferences p = LanguaApp.prefs(ctx);
+            Set<String> answered = new HashSet<>();
+            for (Journal.Entry e : Quiz.journal(ctx).read()) answered.add(e.key);
+            Set<String> away = Quiz.away(ctx);
+            String key = p.getString(P_KEY, "");
+            if (!key.isEmpty() && !answered.contains(key)) {
+                for (JSONObject it : q) {
+                    if (key.equals(it.optString("key")) && !away.contains(it.optString("word")) && (p.getBoolean(P_SHOWN, false) || !Quiz.justAsked(ctx, it))) return it;
+                }
             }
-        }
-        // the next one it can ask whose time has come (QuizQueue.next)
-        long[] froms = new long[q.length()];
-        for (int i = 0; i < froms.length; i++) {
-            JSONObject it = q.optJSONObject(i);
-            froms[i] = usable(it) && !answered.contains(it.optString("key")) ? it.optLong("from", 0) : Long.MAX_VALUE;
-        }
-        int at = QuizQueue.next(froms, Math.max(0, p.getInt(P_POS, 0)), System.currentTimeMillis());
-        if (at >= 0) {
-            JSONObject it = q.optJSONObject(at);
-            p.edit().putString(P_KEY, it.optString("key")).putInt(P_POS, at).putBoolean(P_SHOWN, false).apply();
+            int at = Quiz.choose(ctx, q, (it) -> usable(it) && !answered.contains(it.optString("key")), QuizQueue.CARD);
+            if (at < 0) return null;
+            JSONObject it = q.get(at);
+            p.edit().putString(P_KEY, it.optString("key")).putBoolean(P_SHOWN, false).apply();
             return it;
         }
-        return null;
     }
 
-    private static synchronized void advance(Context ctx) {
-        SharedPreferences p = LanguaApp.prefs(ctx);
-        p.edit().putString(P_KEY, "").putInt(P_POS, p.getInt(P_POS, 0) + 1).putBoolean(P_SHOWN, false).apply();
+    /** This one had its turn (answered, or skipped): the next one shows. */
+    private static void moveOn(Context ctx, JSONObject item) {
+        List<JSONObject> q = Quiz.items(ctx);
+        for (int i = 0; item != null && i < q.size(); i++) {
+            if (!item.optString("key").equals(q.get(i).optString("key"))) continue;
+            Quiz.asked(ctx, q, i);
+            break;
+        }
+        LanguaApp.prefs(ctx).edit().putString(P_KEY, "").putBoolean(P_SHOWN, false).apply();
     }
 
     private static void answer(Context ctx, boolean ok) {
-        JSONObject item = current(ctx);
-        if (item == null) return;
-        Quiz.journal(ctx).add(System.currentTimeMillis(), ok, item.optString("kind"), item.optString("card"), item.optString("key"));
-        Quiz.askAgain(ctx, item, ok);
-        LanguaApp.log(ctx, "Answered on the widget: " + item.optString("key") + (ok ? " got it" : " missed"));
-        advance(ctx);
+        synchronized (Quiz.class) {
+            JSONObject item = current(ctx);
+            if (item == null) return;
+            Quiz.journal(ctx).add(System.currentTimeMillis(), ok, item.optString("kind"), item.optString("card"), item.optString("key"));
+            moveOn(ctx, item);
+            Quiz.askAgain(ctx, item, ok);
+            LanguaApp.log(ctx, "Answered on the widget: " + item.optString("key") + (ok ? " got it" : " missed"));
+        }
         refresh(ctx);
     }
 

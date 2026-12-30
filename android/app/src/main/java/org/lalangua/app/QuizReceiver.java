@@ -14,8 +14,9 @@ import org.json.JSONObject;
  * Practice notifications without opening the app: the alarm (post the next question), Reveal
  * (show the answer in the same notification), Got it / Missed (to the journal), an answer typed
  * into the notification (checked there), a reply to a text-style message (kept for the app),
- * Weird (that message won't come again), Play (hear the question, for "by ear"), and setting the alarm again after a restart, an update
- * or a time-zone change.
+ * Weird (that message won't come again), Play (hear the question, for "by ear"), then Another,
+ * Rest, Remove and Undo; and setting the alarm again after a restart, an update or a time-zone
+ * change.
  */
 public class QuizReceiver extends BroadcastReceiver {
     @Override
@@ -23,38 +24,51 @@ public class QuizReceiver extends BroadcastReceiver {
         if (intent == null || intent.getAction() == null) return;
         Context ctx = context.getApplicationContext();
         String action = intent.getAction();
+        String key = intent.getStringExtra(Quiz.EXTRA_KEY);
         try {
             switch (action) {
                 case Quiz.ACTION_ALARM:
                     Quiz.onAlarm(ctx);
                     break;
                 case Quiz.ACTION_REVEAL: {
-                    JSONObject item = Quiz.current(ctx);
-                    JSONObject s = Quiz.schedJson(ctx);
-                    Notifier.answer(ctx, item, s.optBoolean("sound", true));
-                    if (s.optBoolean("speakOnReveal", false)) say(ctx, item.optString("speakA"), (float) s.optDouble("rate", 1.0));
+                    JSONObject item = Quiz.reveal(ctx, key);
+                    if (aloud(ctx)) say(ctx, item.optString("speakA"));
                     break;
                 }
                 case Quiz.ACTION_ANSWER:
-                    Quiz.answer(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), intent.getBooleanExtra(Quiz.EXTRA_OK, false));
+                    Quiz.answer(ctx, key, intent.getBooleanExtra(Quiz.EXTRA_OK, false));
                     break;
-                case Quiz.ACTION_TYPED:
-                    Quiz.typed(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), typedText(intent));
+                case Quiz.ACTION_TYPED: {
+                    JSONObject item = Quiz.typed(ctx, key, typedText(intent));
+                    if (aloud(ctx)) say(ctx, item.optString("speakA"));
                     break;
+                }
                 case Quiz.ACTION_REPLY:
-                    Quiz.reply(ctx, intent.getStringExtra(Quiz.EXTRA_KEY), typedText(intent));
+                    Quiz.reply(ctx, key, typedText(intent));
                     break;
                 case Quiz.ACTION_WEIRD:
-                    Quiz.weird(ctx, intent.getStringExtra(Quiz.EXTRA_KEY));
+                    Quiz.weird(ctx, key);
                     break;
                 case Quiz.ACTION_PLAY:
-                    say(ctx, Quiz.current(ctx).optString("speakQ"), (float) Quiz.schedJson(ctx).optDouble("rate", 1.0));
+                    say(ctx, Quiz.item(ctx, key).optString("speakQ"));
                     break;
                 case Quiz.ACTION_SPEAK:
-                    say(ctx, Quiz.current(ctx).optString("speakA"), (float) Quiz.schedJson(ctx).optDouble("rate", 1.0));
+                    say(ctx, Quiz.item(ctx, key).optString("speakA"));
+                    break;
+                case Quiz.ACTION_ANOTHER:
+                    Quiz.another(ctx, key);
+                    break;
+                case Quiz.ACTION_REST:
+                    Quiz.rest(ctx, key, intent.getIntExtra(Quiz.EXTRA_DAYS, 7));
+                    break;
+                case Quiz.ACTION_REMOVE:
+                    Quiz.remove(ctx, key);
+                    break;
+                case Quiz.ACTION_UNDO:
+                    Quiz.undo(ctx, key, intent.getStringExtra(Quiz.EXTRA_WHAT));
                     break;
                 case Quiz.ACTION_DISMISS:
-                    LanguaApp.log(ctx, "Practice question swiped away");
+                    Quiz.dismissed(ctx, key);
                     break;
                 case Intent.ACTION_BOOT_COMPLETED:
                 case Intent.ACTION_MY_PACKAGE_REPLACED:
@@ -80,9 +94,15 @@ public class QuizReceiver extends BroadcastReceiver {
         return t == null ? "" : t.toString();
     }
 
+    /** "Read the answer aloud" is on. */
+    private static boolean aloud(Context ctx) {
+        return Quiz.schedJson(ctx).optBoolean("speakOnReveal", false);
+    }
+
     /** Speaks text while keeping the receiver alive (Android allows about 10 seconds). */
-    private void say(Context ctx, String text, float rate) {
+    private void say(Context ctx, String text) {
         if (text == null || text.isEmpty()) return;
+        float rate = (float) Quiz.schedJson(ctx).optDouble("rate", 1.0);
         final PendingResult pr = goAsync();
         final Handler h = new Handler(Looper.getMainLooper());
         final boolean[] finished = { false };

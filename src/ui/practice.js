@@ -5,9 +5,9 @@
 // are (hear it, type it): Check says whether it's right, and one tap takes that answer (or the
 // other, when you know better). Typing one of your other words marks the two as a mix-up.
 // Missed cards come back a few cards later, and so does a new card until it's been right often
-// enough for its first day. A word that keeps slipping asks for a reminder. At the end: how it
-// went, practice the missed ones again, or export them as a CSV. A tapped notification opens
-// here too, with its one card (see question.js).
+// enough for its first day. A word that keeps slipping asks for a reminder; one you'd rather not
+// see can rest or go (rest.js). At the end: how it went, practice the missed ones again, or
+// export them as a CSV. A tapped notification opens here too, with its one card (see question.js).
 
 import { esc, icon, onAct } from './dom.js';
 import { highlight } from './parts.js';
@@ -17,6 +17,7 @@ import { expectedFor, checkTyped, checkDictation, typedOtherWord } from '../core
 import { exportCsv } from './words.js';
 import { buildSession } from '../core/practice.js';
 import { relTime, plural } from '../core/util.js';
+import { wordTools, restSheet, removeWord } from './rest.js';
 
 const ACCENTS = ['á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡'];
 
@@ -88,6 +89,7 @@ export function runPractice(app, { cardIds, title = 'Practice', revealed = false
         ${c.mode === 'write' && !shown ? `<button class="chip" data-act="slow">${icon('speaker', 'sm')} Slower</button>` : ''}
         ${t ? typedBox(c, shown) : ''}
         ${shown ? `${verdict ? verdictHtml(verdict) : ''}${answerHtml(v)}` : ''}
+        ${wordTools()}
       </div>
       <div class="answer-bar">${bar(t)}</div></div>`;
     if (t && !shown) {
@@ -220,6 +222,27 @@ export function runPractice(app, { cardIds, title = 'Practice', revealed = false
     if (info?.becameStruggling && !lib.word(cur.w.id)?.hook) hookSheet(app, cur.w.id);
   }
 
+  /** The word rests or is gone: it leaves this session, with its other cards. */
+  function leave(wordId) {
+    const ofWord = (id) => id.startsWith(`${wordId}:`);
+    for (let k = queue.length - 1; k >= i; k--) if (ofWord(queue[k])) queue.splice(k, 1);
+    shown = false;
+    verdict = null;
+    typedText = '';
+    app.platform.stopSpeaking();
+    if (single) {
+      if (!results.length) onAnswer?.(null);
+      app.back();
+    } else draw();
+  }
+  /** Undo: its card is asked now. */
+  function comeBack(id) {
+    if (!document.body.contains(view)) return app.refresh();
+    queue.splice(i, 0, id);
+    shown = false;
+    draw();
+  }
+
   /** One question from a notification: when it comes back, and more practice if there is some. */
   function answered() {
     const r = results[0];
@@ -296,6 +319,14 @@ export function runPractice(app, { cardIds, title = 'Practice', revealed = false
     },
     sayAnswer: (el) => app.speak(el.dataset.text),
     say: (el) => app.speak(el.dataset.text),
+    restWord: () => {
+      const cur = current();
+      if (cur) restSheet(app, cur.w.id, { done: () => leave(cur.w.id), undone: () => comeBack(cur.c.id) });
+    },
+    removeWord: () => {
+      const cur = current();
+      if (cur) removeWord(app, cur.w.id, { done: () => leave(cur.w.id), undone: () => comeBack(cur.c.id) });
+    },
   });
   // the accent buttons shouldn't take the focus (and the keyboard) away from the box
   view.addEventListener('mousedown', (e) => {

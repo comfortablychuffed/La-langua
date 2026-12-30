@@ -92,7 +92,7 @@ function personsOrder(list) {
 async function drillVerbs(app, source, { top = 50, listId = '' } = {}) {
   const lib = app.lib;
   if (source === 'list' || source === 'library') {
-    const words = (source === 'list' ? lib.listWords(listId) : lib.words()).filter((w) => w.pos === 'verb' && !/\s/.test(w.lemma || w.text));
+    const words = lib.practiceWords(source === 'list' ? listId : 'all').filter((w) => w.pos === 'verb' && !/\s/.test(w.lemma || w.text));
     return words.map((w) => ({ word: w.lemma || w.text, conj: w.conj || '', meaning: w.meaning, wordId: w.id }));
   }
   await app.dictReady;

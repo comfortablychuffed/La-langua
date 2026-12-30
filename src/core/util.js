@@ -55,6 +55,24 @@ export function clock(minutes) {
   return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
 }
 
+/** "45 min", "2 h", "1 h 30 min" from minutes. */
+export function everyText(min) {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return [h ? `${h} h` : '', m || !h ? `${m} min` : ''].filter(Boolean).join(' ');
+}
+
+/** Minutes from what's typed: "45", "45 min", "2 h", "1.5 h", "1:30", "1 h 30"; null if it isn't a time. */
+export function parseEvery(text) {
+  const t = String(text || '').trim().toLowerCase().replace(',', '.');
+  let m = /^(\d+):([0-5]\d)$/.exec(t);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  m = /^(\d+(?:\.\d+)?)\s*h(?:ours?|rs?|r)?\s*(?:and\s*)?(?:(\d+)\s*(?:m(?:in(?:ute)?s?)?)?)?$/.exec(t);
+  if (m) return Math.round(Number(m[1]) * 60) + Number(m[2] || 0);
+  m = /^(\d+)\s*(?:m(?:in(?:ute)?s?)?)?$/.exec(t);
+  return m ? Number(m[1]) : null;
+}
+
 /** "12.17.26-0742" style stamp for file names, like the CSV files' dates. */
 export function fileStamp(ms = Date.now()) {
   const d = new Date(ms);

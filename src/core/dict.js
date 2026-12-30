@@ -6,6 +6,7 @@
 // leads to its base word; this file runs the queries and puts the answer together.
 
 import { englishQuery, rankEnglish } from './english-index.js';
+import { Places } from './places.js';
 
 const COLS = 'l.id, l.word, l.norm, l.pos, l.rank, l.g, l.senses, l.conj, l.fam';
 
@@ -348,6 +349,15 @@ export class Dictionary {
       if (!cur || score > cur.score) best.set(row.id, { lemma, sense: row.s, gloss: cleanGloss(lemma.senses[row.s]?.gloss || ''), q: lemma.senses[row.s]?.q || '', score });
     }
     return [...best.values()].sort((a, b) => b.score - a.score || (a.lemma.rank || 1e9) - (b.lemma.rank || 1e9)).slice(0, limit);
+  }
+
+  /** Each word's place in this dictionary, for sharing (places.js); null when it can't be told. */
+  places() {
+    if (!this.placesAsked) {
+      this.placesAsked = Places.from(this.db);
+      this.placesAsked.catch(() => (this.placesAsked = null));
+    }
+    return this.placesAsked;
   }
 
   /** Word families by id: Map(id -> [ids of the words it comes from, made from it, related]). */

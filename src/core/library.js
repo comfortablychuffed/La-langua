@@ -2,8 +2,8 @@
 //
 // The word library: words, the lists they're in, their practice cards, the look-up history,
 // settings and daily counts, and what practice needs besides: replies to text-style messages,
-// prompt packs, texts marked weird, words marked known, mix-ups and memory hooks. Everything
-// the screens change goes through here.
+// prompt packs, texts marked weird, words marked known, mix-ups and memory hooks, words that are
+// resting and words removed (kept for 30 days). Everything the screens change goes through here.
 
 import { uid, dayKey, DAY } from './util.js';
 import { newCard, grade, cardId, isDue, isStruggling, isSettled, migrateCard, dayOneLeft, MODES } from './srs.js';
@@ -17,8 +17,11 @@ export const SMART = {
   struggling: 'Struggling',
   lookedup: 'Looked up 3+ times',
   mixups: 'Mix-ups',
+  resting: 'Resting',
 };
-const SCHEMA = 3; // 2: FSRS, dictation cards; 3: the study defaults of 0.4.0
+const SCHEMA = 4; // 2: FSRS, dictation cards; 3: the study defaults of 0.4.0; 4: notification settings of 0.5.0
+/** A removed word can be brought back for this long. */
+export const TRASH_DAYS = 30;
 
 /**
  * How practice is set up unless changed, from what studies of learning words find: few new cards
@@ -36,6 +39,33 @@ export const STUDY_DEFAULTS = {
   modes: { meaning: true, say: true, ear: true },
 };
 
+/**
+ * How practice notifications are set up unless changed. Settings marks these as recommended; they
+ * come from trying them out over simulated weeks (many different words, few forgotten).
+ */
+export const QUIZ_DEFAULTS = {
+  everyMin: 120, // minutes between questions, 15 to 720
+  newWords: 'auto', // new words a day: a number, or what recommendedNewWords says
+  gap: 12, // other words asked before a word comes back (0: off)
+  missGap: 4, // the same for a missed word
+  dayOne: 1, // right answers a new word needs on its first day, in notifications
+  textShare: 33, // how many are texts instead of cards, in percent
+  textWords: 'all', // words the texts use: all | started
+  keep: 2, // unanswered questions that can wait in the notifications
+};
+
+/** Questions a day with these notification settings. */
+export function questionsPerDay(q) {
+  const span = q.startMin <= q.endMin ? q.endMin - q.startMin : 24 * 60 - q.startMin + q.endMin;
+  return (Math.max(0, span) / Math.max(15, q.everyMin)) * (q.days.filter(Boolean).length / 7);
+}
+
+/** New words a day that this many questions leave room for (each needs its reviews later on). */
+export function recommendedNewWords(q) {
+  const n = questionsPerDay(q);
+  return n <= 9 ? 1 : n <= 18 ? 2 : n <= 36 ? 3 : 4;
+}
+
 export const DEFAULT_SETTINGS = {
   lang: 'es',
   ...STUDY_DEFAULTS,
@@ -47,7 +77,7 @@ export const DEFAULT_SETTINGS = {
   voice: { rate: 0.95, autoPlay: true },
   quiz: {
     on: false,
-    everyMin: 120,
+    ...QUIZ_DEFAULTS,
     startMin: 8 * 60,
     endMin: 21 * 60,
     days: [true, true, true, true, true, true, true], // Sunday first
@@ -57,7 +87,6 @@ export const DEFAULT_SETTINGS = {
     // question / comment (a text using the word; reply in the notification)
     styles: { flip: true, type: true, question: true, comment: true },
     showMeaning: false, // conjugation questions: the verb's meaning with the question
-    includeNew: true,
     sound: true,
     speakOnReveal: false,
     pausedUntil: 0,
@@ -74,6 +103,8 @@ export const DEFAULT_SETTINGS = {
   },
   // natural translations of sentences from the Offline Translator app, when it's on the phone
   translate: { on: true },
+  // the automatic backup, once a folder is picked: days between copies, and how many to keep
+  backup: { every: 7, keep: 5 },
   listen: { rate: 0.9, english: true, sentence: true, gap: 1.5, repeat: 1, loop: false, listId: 'all', order: 'due' },
   firstRunDone: false,
 };
@@ -87,6 +118,11 @@ function merge(base, over) {
 }
 
 const lower = (s) => String(s || '').toLowerCase();
+
+/** Not coming up in practice for now (Library.restWord). */
+export function isResting(w, now = Date.now()) {
+  return !!w?.rest && (!w.rest.until || w.rest.until > now);
+}
 
 /** What makes two texts the same: their words, without case, accents or punctuation. */
 export function textKey(text) {
@@ -125,7 +161,22 @@ export class Library {
       this.useStudyDefaults();
       this.store.kv('studyNotice', { at: this.now(), before: Object.fromEntries(Object.keys(STUDY_DEFAULTS).map((k) => [k, before[k]])) });
     }
+    if (from < 4) this.toFour();
     this.store.kv('schema', SCHEMA);
+  }
+
+  /** 0.5.0: "Include new words" became a number of them, and imported lists lose a stray "12.". */
+  toFour() {
+    const old = this.store.kv('settings');
+    if (old?.quiz && 'includeNew' in old.quiz) {
+      const { includeNew, ...quiz } = old.quiz;
+      this.store.kv('settings', { ...old, quiz: { ...quiz, newWords: includeNew === false ? 0 : 'auto' } });
+    }
+    for (const l of this.store.all('lists')) {
+      const name = l.source === 'csv' ? l.name.replace(/ \d{1,2}\.$/, '') : l.name;
+      if (name !== l.name && name && !this.listByName(name)) this.store.put('lists', { ...l, name });
+    }
+    if (this.store.count('words')) this.store.kv('newsNotice', { version: '0.5.0', at: this.now() });
   }
 
   // ---- settings --------------------------------------------------------------------------
@@ -146,6 +197,20 @@ export class Library {
   isStudyDefaults() {
     const s = this.settings();
     return Object.entries(STUDY_DEFAULTS).every(([k, v]) => (k === 'modes' ? Object.entries(v).every(([m, on]) => !!s.modes[m] === on) : s[k] === v));
+  }
+
+  /** Puts the notification settings back to the recommended ones (hours, days, lists and kinds of question stay). */
+  useQuizDefaults() {
+    return this.setSettings({ quiz: QUIZ_DEFAULTS });
+  }
+  isQuizDefaults() {
+    const q = this.settings().quiz;
+    return Object.entries(QUIZ_DEFAULTS).every(([k, v]) => q[k] === v);
+  }
+  /** New words a day in notifications, as a number. */
+  quizNewWords() {
+    const q = this.settings().quiz;
+    return q.newWords === 'auto' ? recommendedNewWords(q) : Math.max(0, Number(q.newWords) || 0);
   }
 
   // ---- lists -----------------------------------------------------------------------------
@@ -185,16 +250,27 @@ export class Library {
     return this.lists().find((l) => l.name.toLowerCase() === n) || null;
   }
 
-  /** Words in a list, or a smart list (all, due, new, struggling, lookedup, mixups). */
+  /**
+   * Words in a list, or a smart list (all, due, new, struggling, lookedup, mixups, resting).
+   * Words that are resting show in their lists but not as due, new or struggling.
+   */
   listWords(listId, now = this.now()) {
     const words = this.words();
     if (!listId || listId === 'all') return words;
-    if (listId === 'due') return words.filter((w) => this.cards(w.id).some((c) => isDue(c, now)));
-    if (listId === 'new') return words.filter((w) => this.cards(w.id).every((c) => c.state === 'new'));
-    if (listId === 'struggling') return words.filter((w) => this.isStruggling(w.id));
+    if (listId === 'resting') return words.filter((w) => isResting(w, now));
+    if (['due', 'new', 'struggling'].includes(listId)) {
+      const up = words.filter((w) => !isResting(w, now));
+      if (listId === 'due') return up.filter((w) => this.cards(w.id).some((c) => isDue(c, now)));
+      if (listId === 'new') return up.filter((w) => this.cards(w.id).every((c) => c.state === 'new'));
+      return up.filter((w) => this.isStruggling(w.id));
+    }
     if (listId === 'lookedup') return words.filter((w) => this.lookupsFor(w) >= 3);
     if (listId === 'mixups') return words.filter((w) => this.mixupsOf(w.id).length);
     return words.filter((w) => w.lists.includes(listId));
+  }
+  /** The words of a list to practice: not the ones that are resting. */
+  practiceWords(listId = 'all', now = this.now()) {
+    return this.listWords(listId, now).filter((w) => !isResting(w, now));
   }
 
   // ---- words -------------------------------------------------------------------------------
@@ -216,7 +292,11 @@ export class Library {
    * (A deck entry such as "digo" linked to decir for its examples doesn't count as decir.)
    */
   wordsForLemma(lemmaId, fold = lower) {
-    return this.store.all('words').filter((w) => w.lemmaId === lemmaId && (w.source !== 'csv' || !w.lemma || fold(w.text) === fold(w.lemma)));
+    return this.store.all('words').filter((w) => w.lemmaId === lemmaId && this.wordCounts(w, fold));
+  }
+  /** It stands for the dictionary word it's linked to. */
+  wordCounts(w, fold = lower) {
+    return w.source !== 'csv' || !w.lemma || fold(w.text) === fold(w.lemma);
   }
 
   /** Adds a word (and its practice cards). fields: text, meaning, ...; lists: list ids. */
@@ -250,6 +330,7 @@ export class Library {
       lists: [...new Set(lists.filter(Boolean))],
     };
     if (Array.isArray(fields.fam)) w.fam = fields.fam;
+    if (fields.bare) w.bare = true; // its example and forms come later (importer.completeWords)
     this.store.put('words', w);
     this.ensureCards(w);
     return w;
@@ -263,9 +344,53 @@ export class Library {
     return next;
   }
 
-  deleteWord(id) {
+  // ---- resting and removing -----------------------------------------------------------------
+
+  /** A word doesn't come up in practice for some days (0: until you bring it back). */
+  restWord(id, days, at = this.now()) {
+    return this.updateWord(id, { rest: { at, until: days > 0 ? at + days * DAY : 0 } });
+  }
+  /** Back to practice. */
+  wakeWord(id) {
+    return this.updateWord(id, { rest: null });
+  }
+
+  /** Removes a word. It and its progress are kept for 30 days, to bring back. */
+  removeWord(id, at = this.now()) {
+    const w = this.word(id);
+    if (!w) return null;
+    const t = this.store.put('trash', { id, word: w, cards: this.cards(id), at });
     this.store.delete('words', id);
     for (const m of MODES) this.store.delete('cards', cardId(id, m));
+    return t;
+  }
+  /** Brings a removed word back as it was: its progress, and the lists that are still there. */
+  restoreWord(id) {
+    const t = this.store.get('trash', id);
+    if (!t) return null;
+    const w = { ...t.word, lists: (t.word.lists || []).filter((l) => this.store.get('lists', l)) };
+    this.store.put('words', w);
+    for (const c of t.cards || []) this.store.put('cards', c);
+    this.ensureCards(w);
+    this.store.delete('trash', id);
+    return w;
+  }
+  /** Removed words, the last one first: [{id, word, at, daysLeft}]. */
+  trash() {
+    return this.store
+      .all('trash')
+      .sort((a, b) => b.at - a.at)
+      .map((t) => ({ ...t, daysLeft: Math.max(0, Math.ceil((t.at + TRASH_DAYS * DAY - this.now()) / DAY)) }));
+  }
+  /** Removed words older than 30 days go for good; so does one you say (id). */
+  emptyTrash(id = null) {
+    let n = 0;
+    for (const t of this.store.all('trash')) {
+      if (id ? t.id !== id : this.now() - t.at < TRASH_DAYS * DAY) continue;
+      this.store.delete('trash', t.id);
+      n++;
+    }
+    return n;
   }
 
   addToList(id, listId) {
@@ -298,18 +423,22 @@ export class Library {
 
   /**
    * Records an answer: grades the card, counts it for today. source: app | notification | widget
-   * | lookup (a word you have, looked up again: a miss, not counted as practice).
+   * | lookup (a word you have, looked up again: a miss, not counted as practice). How many right
+   * answers a new card needs on its first day is set for notifications (and the widget) and for
+   * practice in the app separately.
    * this.lastAnswer keeps what's needed to undo it and whether the word just became a struggle.
    */
   answer(id, ok, source = 'app', at = this.now()) {
     const c = this.store.get('cards', id);
     if (!c) return null;
     const wasNew = c.state === 'new';
+    const wordNew = wasNew && this.cards(c.wordId).every((x) => x.state === 'new');
     const wasStruggling = this.isStruggling(c.wordId);
-    const { retention, dayOne, nextMorning } = this.settings();
-    const next = grade(c, ok, at, Math.random, { retention, dayOne, nextMorning });
+    const { retention, dayOne, nextMorning, quiz } = this.settings();
+    const outside = source === 'notification' || source === 'widget';
+    const next = grade(c, ok, at, Math.random, { retention, dayOne: outside ? quiz.dayOne : dayOne, nextMorning });
     this.store.put('cards', next);
-    const add = source === 'lookup' ? null : { reviewed: 1, right: ok ? 1 : 0, newSeen: wasNew ? 1 : 0, notif: source === 'notification' || source === 'widget' ? 1 : 0 };
+    const add = source === 'lookup' ? null : { reviewed: 1, right: ok ? 1 : 0, newSeen: wasNew ? 1 : 0, notif: outside ? 1 : 0, notifNew: outside && wordNew ? 1 : 0, notifMore: outside && wasNew && !wordNew ? 1 : 0 };
     if (add) this.bumpDay(at, add);
     this.lastAnswer = { id, prev: c, next, ok, at, add, becameStruggling: !wasStruggling && this.isStruggling(c.wordId) };
     return next;
@@ -324,7 +453,7 @@ export class Library {
 
   /** Cards due now, most overdue first, for the enabled practice modes. */
   dueCards({ listId = 'all', modes = this.enabledModes(), now = this.now() } = {}) {
-    const ids = new Set(this.listWords(listId, now).map((w) => w.id));
+    const ids = new Set(this.practiceWords(listId, now).map((w) => w.id));
     return this.store
       .all('cards')
       .filter((c) => ids.has(c.wordId) && modes.includes(c.mode) && isDue(c, now))
@@ -338,12 +467,14 @@ export class Library {
    * two weeks go before the rest. A word's other cards wait until its meaning card is through
    * its first day, so a new word is met Spanish-first and not nine times in one evening. With
    * "space out look-alikes" on, a new word also waits while a word it's alike is being learned
-   * (see alike.js).
+   * (see alike.js). fresh, more: at most this many cards of words not started yet, and of ones
+   * that are; dayOne: right answers a meaning card needs before the others follow; skipped(word):
+   * true for a new word to put after the rest (asked lately, and left unanswered).
    */
-  newCards({ listId = 'all', modes = this.enabledModes(), limit = Infinity, spaced = this.settings().spaceAlike, now = this.now() } = {}) {
-    const words = this.listWords(listId).slice().sort((a, b) => a.addedAt - b.addedAt);
+  newCards({ listId = 'all', modes = this.enabledModes(), limit = Infinity, fresh: freshMax = Infinity, more: moreMax = Infinity, spaced = this.settings().spaceAlike, dayOne = this.settings().dayOne, skipped = null, now = this.now() } = {}) {
+    const words = this.practiceWords(listId, now).sort((a, b) => a.addedAt - b.addedAt);
+    if (skipped) words.sort((a, b) => !!skipped(a) - !!skipped(b));
     const learning = spaced ? this.wordsBeingLearned() : [];
-    const { dayOne } = this.settings();
     const recent = now - 14 * DAY;
     const lanes = modes.map((m) => {
       const later = m !== 'meaning' && modes.includes('meaning');
@@ -360,15 +491,17 @@ export class Library {
     });
     const startedNow = [];
     const out = [];
+    let more = 0;
     for (let took = true; took && out.length < limit; ) {
       took = false;
       for (const lane of lanes) {
         while (lane.i < lane.list.length && out.length < limit) {
           const { w, c, fresh } = lane.list[lane.i++];
           if (fresh && !startedNow.includes(w)) {
+            if (startedNow.length >= freshMax) continue;
             if (spaced && (alikeIn(w, learning) || alikeIn(w, startedNow))) continue;
             startedNow.push(w);
-          }
+          } else if (!fresh && ++more > moreMax) continue;
           out.push(c);
           took = true;
           break;
@@ -385,7 +518,9 @@ export class Library {
 
   /** Words practiced but not settled yet (none of their cards stays a week in memory). */
   wordsBeingLearned() {
+    const now = this.now();
     return this.store.all('words').filter((w) => {
+      if (isResting(w, now)) return false;
       const practiced = this.cards(w.id).filter((c) => c.state !== 'new');
       return practiced.length && !practiced.some(isSettled);
     });
@@ -431,7 +566,7 @@ export class Library {
   }
   /** Struggling words without a reminder yet. */
   wordsNeedingHooks() {
-    return this.words().filter((w) => !w.hook && this.isStruggling(w.id));
+    return this.practiceWords().filter((w) => !w.hook && this.isStruggling(w.id));
   }
 
   // ---- word families (for look-alikes) ---------------------------------------------------
@@ -594,6 +729,21 @@ export class Library {
       .all('texts')
       .filter((t) => t.weird)
       .sort((a, b) => (b.last || 0) - (a.last || 0));
+  }
+
+  // ---- when words were last asked in a notification ----------------------------------------
+
+  /** {word id: when a notification last brought it, as a card or in a text}. */
+  askedAt() {
+    return this.store.kv('asked') || {};
+  }
+  /** From the phone's record: [{word, at}]. */
+  noteAsked(list) {
+    if (!list.length) return;
+    const next = {};
+    for (const [id, at] of Object.entries(this.askedAt())) if (this.word(id)) next[id] = at;
+    for (const { word, at } of list) if (this.word(word)) next[word] = Math.max(next[word] || 0, at);
+    this.store.kv('asked', next);
   }
 
   // ---- words you already know (for the coverage meter) ------------------------------------

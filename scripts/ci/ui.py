@@ -3,6 +3,7 @@
 # Helpers for scripts/ci/smoke.sh: find things in a uiautomator screen dump, and make the
 # touches of a finger drawing a circle.
 #   python3 ui.py find ui.xml REGEX       -> "left top right bottom text" of the first match
+#   python3 ui.py last ui.xml REGEX       -> the same, of the last one (a button under a text naming it)
 #   python3 ui.py edit ui.xml             -> the text in the first text box
 #   python3 ui.py editbox ui.xml          -> "left top right bottom" of the first text box
 #   python3 ui.py texts ui.xml            -> every text on the screen, one per line
@@ -30,9 +31,9 @@ def nodes(path):
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ''
-    if cmd == 'find':
+    if cmd in ('find', 'last'):
         rx = re.compile(argv[3])
-        for text, desc, cls, l, t, r, b in nodes(argv[2]):
+        for text, desc, cls, l, t, r, b in nodes(argv[2])[::-1 if cmd == 'last' else 1]:
             if cls == 'android.widget.EditText':
                 continue  # text boxes: see "edit" (a box can sit under a page that covers it)
             for s in (text.strip(), desc.strip()):
@@ -69,7 +70,7 @@ def main(argv):
         cmds.append(f'input motionevent UP {x} {y}')
         print('; '.join(cmds))
         return 0
-    print(__doc__ or 'usage: ui.py find|edit|texts|circle ...', file=sys.stderr)
+    print(__doc__ or 'usage: ui.py find|last|edit|texts|circle ...', file=sys.stderr)
     return 2
 
 
