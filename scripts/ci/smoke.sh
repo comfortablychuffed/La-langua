@@ -55,12 +55,13 @@ tap_text() {  # regex: taps the first node whose text matches (with "last" after
 }
 
 reach() {  # regex: scrolls until the first match is in sight, clear of the bar at the bottom, then taps it
+  # $2: how far down counts as in sight; a page without that bar reaches to about 2340
   local hit l t r b w n
   for n in 1 2 3 4 5 6 7 8 9; do
     dump
     if hit=$(python3 "$HERE/ui.py" find "$OUT/ui.xml" "$1"); then
       read -r l t r b w <<< "$hit"
-      if [ "$t" -gt 220 ] && [ "$b" -lt 2140 ] && [ $((b - t)) -gt 30 ]; then
+      if [ "$t" -gt 220 ] && [ "$b" -lt "${2:-2140}" ] && [ $((b - t)) -gt 30 ]; then
         adb shell input tap $(((l + r) / 2)) $(((t + b) / 2))
         return 0
       fi
@@ -363,7 +364,7 @@ shade() { python3 "$HERE/ui.py" texts "$OUT/ui.xml" | head -14 | tr '\n' '|' | c
 send_one() {  # taps "Send one now", waits for the question, says how long it took
   local n0 t0
   n0=$(saved 'Practice question: ')
-  reach '^Send one now$' || { echo "no button"; return; }
+  reach '^Send one now$' 2340 || { echo "no button"; return; }
   t0=$(date +%s%N)
   for _ in $(seq 1 40); do
     if [ "$(saved 'Practice question: ')" -gt "$n0" ]; then sleep 1; echo "$((($(date +%s%N) - t0) / 1000000 - 1000)) ms"; return; fi
